@@ -245,8 +245,11 @@ class BrainSlugApp(app.App):
                 if self.job_after:
                     self.job_after(False)
             return
-        if b.pressed(BUTTON_TYPES["RIGHT"]) or b.pressed(BUTTON_TYPES["LEFT"]):
-            step = 1 if b.pressed(BUTTON_TYPES["RIGHT"]) else -1
+        # pressed() reports a press only once (latched), so read each button once
+        right = b.pressed(BUTTON_TYPES["RIGHT"])
+        left = not right and b.pressed(BUTTON_TYPES["LEFT"])
+        if right or left:
+            step = 1 if right else -1
             b.clear()
             self.screen = (self.screen + step) % len(SCREENS)
             self.sel = 0

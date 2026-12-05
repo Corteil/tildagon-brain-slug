@@ -11,8 +11,13 @@ time.ticks_diff = lambda a, b: a - b
 # --- badge stand-ins ---
 class Btn:
     def __init__(self): self.down = set()
-    def pressed(self, b): return b in self.down
+    def pressed(self, b):            # latched, as the firmware's: True once per press
+        if b in self.down and b not in self.seen:
+            self.seen.add(b)
+            return True
+        return False
     def clear(self): self.down = set()
+    seen = set()
 app_mod = types.ModuleType("app")
 class App:
     def __init__(self): pass
@@ -81,7 +86,7 @@ ctx = Ctx()
 
 a = appmod.BrainSlugApp()
 def press(*names):
-    BUTTONS.down = set(names); a.update(16); a.draw(ctx)
+    BUTTONS.down = set(names); BUTTONS.seen = set(); a.update(16); a.draw(ctx)
 def run_job():
     for _ in range(10000):
         if a.job is None: return
@@ -89,6 +94,14 @@ def run_job():
     raise AssertionError("job never ended")
 
 assert appmod.SCREENS[a.screen] == "Title"
+order = []
+for _ in range(5):
+    press("RIGHT"); order.append(appmod.SCREENS[a.screen])
+assert order == ["Status", "Files", "Firmware", "Debug", "Title"], order
+order = []
+for _ in range(5):
+    press("LEFT"); order.append(appmod.SCREENS[a.screen])
+assert order == ["Debug", "Firmware", "Files", "Status", "Title"], order
 press("CONFIRM"); press(); press()                 # Title: connect (after drawing "connecting...")
 assert a.slug.connected, a.message
 press("CONFIRM")                                   # connected: on to Status
