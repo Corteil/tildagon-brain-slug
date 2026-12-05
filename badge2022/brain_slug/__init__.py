@@ -4,11 +4,14 @@
 # - UDP on its own Wi-Fi access point, for a Tildagon on stock firmware (J8 then only
 #   powers the TiDAL). Network BrainSlug-XXXX (last MAC bytes), password PASSWORD,
 #   the TiDAL at 192.168.4.1, port PORT; one command per datagram, reply to the sender.
+# Commands: PING, ADD a b, TICKS; PUT / DATA / END / ABORT send it new files
+# (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL.
 from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
 import sys, time, uselect, network, socket, ubinascii
 from . import slug_art as art
+from .updater import Updater
 try:
     import vga2_8x8 as SMALL
 except ImportError:
@@ -20,12 +23,10 @@ HEARD_MS = 5000   # an icon stays bright this long after its link last carried a
 ROTATION = 180    # portrait with the USB-C plug at the bottom (checked on the TiDAL): drips point at it
 PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
+MAX_LINE = 1100   # a DATA line carries 512 bytes as base64 (~700 characters)
 
 
-def handle(cmd):
-    parts = cmd.split()
-    if not parts:
-        return "ERR empty"
+def handle(parts):
     if parts[0] == "PING":
         return "PONG"
     if parts[0] == "ADD" and len(parts) == 3:
@@ -64,6 +65,8 @@ class BrainSlug(TextApp):
         self.usb_at = None       # ticks of the last command on each link
         self.udp_at = None
         self.shown = None        # icon state on screen, to redraw only on a change
+        self.updater = Updater()
+        self.after = None        # "reload" or "reset" once the reply has gone
 
     def start_ap(self):
         self.ap.active(True)
@@ -97,7 +100,7 @@ class BrainSlug(TextApp):
         dirty = False
         last = time.ticks_ms()
         try:
-            while BUTTON_FRONT.value():  # pulled up: 0 while pressed
+            while BUTTON_FRONT.value() and not self.after:  # button pulled up: 0 pressed
                 now = time.ticks_ms()
                 if self.tick():
                     dirty = True
@@ -112,11 +115,54 @@ class BrainSlug(TextApp):
                 time.sleep_ms(2)
         finally:
             sched.sleep_enabled = was
+            self.updater.abort()
             self.stop_ap()
             self.set_rotation(turned_from, redraw=False)
+        if self.after == "reset":
+            import machine
+            time.sleep_ms(100)       # let the reply leave
+            machine.reset()
+        if self.after == "reload":
+            self.reload()
+            return
         while not BUTTON_FRONT.value():
             time.sleep_ms(10)        # wait for release so the launcher doesn't see it
         self.navigate_back()
+
+    def reload(self):
+        """Start this app again from its files: forget the loaded modules and the
+        launcher's copy of the app, then launch it as the menu does."""
+        from app_launcher import Launcher
+        launcher = Launcher._singleton
+        if launcher is None:
+            self.navigate_back()
+            return
+        name = __name__
+        launcher._apps.pop(name + "." + type(self).__name__, None)
+        for key in list(sys.modules):
+            if key == name or key.startswith(name + "."):
+                del sys.modules[key]
+        launcher.launch(name, type(self).__name__)
+
+    def command(self, cmd):
+        """Answer one command line; note it for the screen."""
+        parts = cmd.split()
+        try:
+            if not parts:
+                reply = "ERR empty"
+            elif parts[0] in ("RELOAD", "RESET"):
+                self.after = parts[0].lower()
+                reply = "OK"
+            else:
+                reply = self.updater.handle(parts) or handle(parts)
+        except Exception as e:
+            reply = "ERR %s" % e
+        self.count += 1
+        if parts and parts[0] in ("PUT", "DATA", "END") and reply.startswith("OK"):
+            self.last = self.updater.progress() if parts[0] != "END" else "updated " + self.updater.target.rsplit("/", 1)[-1]
+        else:
+            self.last = cmd[:16] + " " + reply
+        return reply
 
     def recent(self, at):
         return at is not None and time.ticks_diff(time.ticks_ms(), at) < HEARD_MS
@@ -149,30 +195,24 @@ class BrainSlug(TextApp):
             ch = sys.stdin.read(1)
             if ch in ("\n", "\r"):
                 if self.buf:
-                    reply = handle(self.buf)
-                    sys.stdout.write(reply + "\n")
-                    self.count += 1
+                    sys.stdout.write(self.command(self.buf) + "\n")
                     self.usb_at = time.ticks_ms()
-                    self.last = self.buf + " " + reply
                     self.buf = ""
                     got = True
-            elif ch >= " " and len(self.buf) < 200:
+            elif ch >= " " and len(self.buf) < MAX_LINE:
                 self.buf += ch      # control bytes (REPL leftovers) are dropped
         while self.sock:
             try:
-                data, addr = self.sock.recvfrom(256)
+                data, addr = self.sock.recvfrom(MAX_LINE)
             except OSError:
                 break               # nothing waiting
-            cmd = data.decode().strip()
-            reply = handle(cmd)
+            reply = self.command(data.decode().strip())
             try:
                 self.sock.sendto(reply.encode(), addr)
             except OSError:
                 pass
-            self.count += 1
             self.udp += 1
             self.udp_at = time.ticks_ms()
-            self.last = cmd + " " + reply
             got = True
         return got
 
