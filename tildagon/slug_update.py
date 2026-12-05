@@ -1,12 +1,16 @@
-# Update the TiDAL's Brain Slug app from a Tildagon: every file in /slug_update/ goes to
+# Update the TiDAL's Brain Slug app from a Tildagon: every file in /slug_files/ goes to
 # the app's folder, then RELOAD restarts the app from them, then PING checks it is back.
 # Over USB on dev (usbhost firmware, TiDAL in J8); over the TiDAL's Wi-Fi on a stock
 # badge. The USB REPL is gone while the host runs, so it all goes to /slug_update.log.
 # From the Pi: tools/update_tidal.sh (copies the files over, runs this, shows the log).
-import os, time
+import os, sys, time
+# mpremote "resume" skips the soft reset, so an older copy of a helper may still be
+# loaded from an earlier run: drop them so the files just copied are the ones used.
+for _name in ("slug_push", "brainslug_wifi"):
+    sys.modules.pop(_name, None)
 import slug_push
 
-SRC = "/slug_update"
+SRC = "/slug_files"    # not /slug_update: that folder would shadow this module
 LOG = "/slug_update.log"
 REPLIES = ("PONG", "OK", "ERR")
 
@@ -54,9 +58,15 @@ class UsbLink:
         self.u.stop()
 
 
-def wait_back(link, seconds=10):
+def wait_back(link, seconds=60):
     end = time.ticks_add(time.ticks_ms(), seconds * 1000)
     while time.ticks_diff(end, time.ticks_ms()) > 0:
+        if hasattr(link, "rejoin"):
+            time.sleep_ms(1000)
+            try:
+                link.rejoin(15000)   # at -72 dBm joining can take over 5 s: don't cut it short
+            except OSError:
+                continue
         if link.call("PING", 500) == "PONG":
             return True
     return False
@@ -81,19 +91,26 @@ def main():
         log("PING -> %s" % link.call("PING"))
         t0 = time.ticks_ms()
         for name in sorted(os.listdir(SRC)):
-            slug_push.push(link.call, SRC + "/" + name, name, log)
-        log("files in %d ms" % time.ticks_diff(time.ticks_ms(), t0))
-        log("RELOAD -> %s" % link.call("RELOAD"))
-        log("back: %s" % wait_back(link))
+            slug_push.push(link.call, SRC + "/" + name, name,
+                           lambda m: log(m + (" (rejoins %d)" % link.rejoins if hasattr(link, "rejoins") else "")))
+        log("files in %d ms%s" % (time.ticks_diff(time.ticks_ms(), t0),
+                                  ", %d rejoins" % link.rejoins if hasattr(link, "rejoins") else ""))
+        log("RELOAD -> %s" % link.call("RELOAD"))   # None is fine: the reply can be lost
+        t0 = time.ticks_ms()
+        log("back: %s after %d ms" % (wait_back(link), time.ticks_diff(time.ticks_ms(), t0)))
         if hasattr(link, "drain"):
             link.drain()
         log("ADD 2 3 -> %s" % link.call("ADD 2 3"))
     except Exception as e:
         log("error %r" % e)
+        import sys
+        with open(LOG, "a") as f:
+            sys.print_exception(e, f)
     finally:
         if link:
             link.close()
         log("done")
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -5,7 +5,8 @@
 #   powers the TiDAL). Network BrainSlug-XXXX (last MAC bytes), password PASSWORD,
 #   the TiDAL at 192.168.4.1, port PORT; one command per datagram, reply to the sender.
 # Commands: PING, ADD a b, TICKS; PUT / DATA / END / ABORT send it new files
-# (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL.
+# (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL;
+# WIFI reports the access point, WIFI UP restarts it.
 from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
@@ -69,21 +70,34 @@ class BrainSlug(TextApp):
         self.after = None        # "reload" or "reset" once the reply has gone
 
     def start_ap(self):
+        if self.ap.active() and self.ap.config("essid") == self.ssid:
+            # Left running by RELOAD: restarting it can leave the network invisible
+            # for a minute or more (2026-12-05), so only open a new socket.
+            self.open_socket()
+            return
         self.ap.active(True)
         # The TiDAL can't transmit above ~8 dBm (it upsets its crystal): cap it as the
         # firmware's wifi.connect() does (20 = 5 dBm). Without this the network is
-        # up but nobody sees it (2026-12-05).
-        tidal_helpers.esp_wifi_set_max_tx_power(settings.get("wifi_tx_power", 20))
+        # up but nobody sees it (2026-12-05). Set again after config(), in case that
+        # restarts the access point at full power (seen after a RELOAD, 2026-12-05).
+        power = settings.get("wifi_tx_power", 20)
+        tidal_helpers.esp_wifi_set_max_tx_power(power)
         self.ap.config(essid=self.ssid, password=PASSWORD, authmode=network.AUTH_WPA2_PSK)
+        time.sleep_ms(100)
+        tidal_helpers.esp_wifi_set_max_tx_power(power)
+        self.open_socket()
+
+    def open_socket(self):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", PORT))
         self.sock.setblocking(False)
 
-    def stop_ap(self):
+    def stop_ap(self, keep_network=False):
         if self.sock:
             self.sock.close()
             self.sock = None
-        self.ap.active(False)
+        if not keep_network:
+            self.ap.active(False)
 
     def on_activate(self):
         super().on_activate()
@@ -116,7 +130,9 @@ class BrainSlug(TextApp):
         finally:
             sched.sleep_enabled = was
             self.updater.abort()
-            self.stop_ap()
+            if self.after:
+                time.sleep_ms(300)   # let the OK out first
+            self.stop_ap(keep_network=self.after == "reload")
             self.set_rotation(turned_from, redraw=False)
         if self.after == "reset":
             import machine
@@ -150,6 +166,13 @@ class BrainSlug(TextApp):
         try:
             if not parts:
                 reply = "ERR empty"
+            elif parts[0] == "WIFI":
+                if parts[1:] == ["UP"]:
+                    self.stop_ap()
+                    time.sleep_ms(200)
+                    self.start_ap()
+                reply = "OK active %s essid %s stations %d sock %s" % (
+                    self.ap.active(), self.ap.config("essid"), self.stations(), self.sock is not None)
             elif parts[0] in ("RELOAD", "RESET"):
                 self.after = parts[0].lower()
                 reply = "OK"
