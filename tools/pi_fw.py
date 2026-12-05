@@ -9,6 +9,8 @@ dry = len(sys.argv) > 3 and sys.argv[3] == "DRY"
 s = serial.Serial(port, 115200, timeout=0.5)
 
 def call(line, timeout_ms=5000):
+    if line.startswith("FW END"):
+        timeout_ms = 60000           # reading the slot back to check it takes a while
     s.reset_input_buffer()
     b = (line + "\n").encode()
     # framed (length first, one bulk read on the TiDAL): ~8 ms a line instead of ~74
