@@ -42,6 +42,15 @@ class UsbLink:
         usbhost.write(b"~4\nPING\n")
         self.framed = self._probe()
         self.drain()
+        # Rev 11+: LIMITS gives the longest frame (3000 on the rebuilt firmware's
+        # 4 KB USB input buffer, else 240); older apps say ERR unknown -> 240.
+        self.max_frame = 240
+        if self.framed:
+            got = self.call("LIMITS", 1000) or ""
+            if got.startswith("OK frame "):
+                self.max_frame = int(got.split()[2])
+        # Bytes a DATA line can carry inside one frame
+        self.chunk = 144 if self.max_frame <= 240 else min(2046, (self.max_frame - 48) * 3 // 4 // 3 * 3)
 
     def _probe(self):
         end = time.ticks_add(time.ticks_ms(), 1000)
@@ -57,7 +66,7 @@ class UsbLink:
         return False
 
     def call(self, line, timeout_ms=3000):
-        if self.framed and 24 < len(line) <= 240:   # 240: the TiDAL's MAX_FRAME
+        if self.framed and 24 < len(line) <= self.max_frame:
             # Framed: the TiDAL reads it in one go (see Brain Slug read_frame)
             self.u.write(("~%d\n%s" % (len(line), line)).encode())
         else:

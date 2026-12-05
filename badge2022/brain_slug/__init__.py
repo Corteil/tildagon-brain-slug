@@ -6,7 +6,8 @@
 #   the TiDAL at 192.168.4.1, port PORT; one command per datagram, reply to the sender.
 # Commands: PING, ADD a b, TICKS; PUT / DATA / END / ABORT send it new files
 # (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL;
-# WIFI reports the access point, WIFI UP restarts it.
+# WIFI reports the access point, WIFI UP restarts it. LIMITS: the longest frame.
+# FW ... updates the TiDAL's firmware into its spare app slot (firmware.py).
 # Pairing (pairing.py) is an option, off by default: TiDAL setting
 # "brain_slug_pairing" True makes Wi-Fi badges pair by a joystick press first.
 from tidal import *
@@ -16,6 +17,7 @@ import sys, time, uselect, network, socket, ubinascii
 from . import slug_art as art
 from .updater import Updater
 from .pairing import Pairing
+from .firmware import Firmware
 try:
     import vga2_8x8 as SMALL
 except ImportError:
@@ -29,7 +31,12 @@ PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
 HOLD_CLEAR_MS = 3000   # joystick held this long forgets every paired badge
 MAX_LINE = 1100   # longest plain line kept; USB input itself only buffers ~256 characters
-MAX_FRAME = 240   # longest framed command ("~<n>" line, then n characters). Must fit
+try:
+    import _espnow       # only in the rebuilt firmware (ESP-NOW + 4 KB USB input buffer)
+    BIG_INPUT = True
+except ImportError:
+    BIG_INPUT = False
+MAX_FRAME = 3000 if BIG_INPUT else 240   # longest framed command ("~<n>" line, then n characters). Must fit
                   # the ~260-byte USB input buffer: sys.stdin.read() sleeps a tick when
                   # it runs dry and more than that arriving meanwhile is dropped
                   # (2026-12-05: 1000-character frames lost bytes)
@@ -75,6 +82,7 @@ class BrainSlug(TextApp):
         self.udp_at = None
         self.shown = None        # icon state on screen, to redraw only on a change
         self.updater = Updater()
+        self.firmware = Firmware()
         # Off unless the setting is on (untested on the TiDAL as of 2026-12-05).
         self.pairing = Pairing() if settings.get("brain_slug_pairing", False) else None
         self.joy_down_at = None  # ticks the joystick centre went down
@@ -146,6 +154,8 @@ class BrainSlug(TextApp):
         finally:
             sched.sleep_enabled = was
             self.updater.abort()
+            if not self.firmware.ready:
+                self.firmware.part = None  # a half-sent firmware is just dropped
             if self.after:
                 time.sleep_ms(300)   # let the OK out first
             self.stop_ap(keep_network=self.after == "reload")
@@ -209,6 +219,10 @@ class BrainSlug(TextApp):
                 reply = self.pairing.handle(parts, addr) or "ERR args"
             elif addr is not None and self.pairing and parts[0] != "PING" and not self.pairing.allowed(addr):
                 reply = "ERR not paired"
+            elif parts[0] == "LIMITS":
+                reply = "OK frame %d espnow %d" % (MAX_FRAME, BIG_INPUT)
+            elif parts[0] == "FW":
+                reply = self.firmware.handle(parts)
             elif parts[0] == "WIFI":
                 if parts[1:] == ["UP"]:
                     self.stop_ap()
@@ -224,7 +238,9 @@ class BrainSlug(TextApp):
         except Exception as e:
             reply = "ERR %s" % e
         self.count += 1
-        if parts and parts[0] in ("PUT", "DATA", "END") and reply.startswith("OK"):
+        if parts and parts[0] == "FW" and len(parts) > 1 and parts[1] == "DATA" and reply.startswith("OK"):
+            self.last = self.firmware.progress()
+        elif parts and parts[0] in ("PUT", "DATA", "END") and reply.startswith("OK"):
             self.last = self.updater.progress() if parts[0] != "END" else "updated " + self.updater.target.rsplit("/", 1)[-1]
         else:
             self.last = cmd[:16] + " " + reply
