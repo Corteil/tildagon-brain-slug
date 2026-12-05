@@ -91,9 +91,8 @@ def run_job():
 assert appmod.SCREENS[a.screen] == "Title"
 press("CONFIRM"); press(); press()                 # Title: connect (after drawing "connecting...")
 assert a.slug.connected, a.message
-assert appmod.SCREENS[a.screen] == "Title"         # "connected" shows first
-time.sleep(appmod.SHOW_CONNECTED_MS / 1000 + 0.05); press()
-assert appmod.SCREENS[a.screen] == "Status"        # then Status follows by itself
+press("CONFIRM")                                   # connected: on to Status
+assert appmod.SCREENS[a.screen] == "Status"
 press("CONFIRM")                                   # Status: refresh
 assert a.slug.connected and a.status["ping_ms"] >= 0 and a.status["essid"] == "BrainSlug-4DB1", a.status
 press("RIGHT")                                     # Files

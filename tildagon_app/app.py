@@ -3,8 +3,8 @@
 A title screen, then four screens; LEFT/RIGHT switch between them, UP/DOWN pick a
 line, CONFIRM acts, CANCEL stops a job or sends the app to the background; Exit
 (Status screen) quits.
-  Title     the brain slug, BRAIN SLUG along the top edge; CONFIRM connects; the line at
-            the bottom says connected, then Status follows by itself
+  Title     the brain slug, BRAIN SLUG along the top edge; CONFIRM connects (the line at
+            the bottom then says connected), CONFIRM again goes on to Status
   Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
             refresh", "Link" (AUTO = ESP-NOW then Wi-Fi; ESP-NOW; WI-FI; USB DEBUG = J8 with
             the usbhost firmware) and "Exit" (closes the link and quits the app)
@@ -33,7 +33,6 @@ SCREENS = ("Title", "Status", "Files", "Firmware", "Debug")
 HERE = __file__.rsplit("/", 1)[0]
 TITLE_IMAGE = HERE + "/slug_title.jpg"       # tools/make_title_image.py
 TITLE_SIZE = 150
-SHOW_CONNECTED_MS = 1200         # "connected" on the title screen, then on to Status
 LINKS = (("auto", "AUTO"), ("espnow", "ESP-NOW"), ("wifi", "WI-FI"), ("usb", "USB DEBUG"))
 STEP_MS = 30                     # work done per frame on a long job
 GREEN = (0.2, 0.95, 0.4)
@@ -88,7 +87,6 @@ class BrainSlugApp(app.App):
         self.firmwares = []
         self.armed = None        # Firmware: the .bin whose real update was asked for once
         self.connecting = 0      # frames to wait (so "connecting..." is drawn) before connecting
-        self.to_status_at = None # ticks when the title screen moves on to Status
 
     # --- helpers ---
 
@@ -223,13 +221,7 @@ class BrainSlugApp(app.App):
             self.connecting -= 1
             if not self.connecting:
                 self.attempt(self.connect)
-                if self.slug.connected:
-                    self.to_status_at = time.ticks_add(time.ticks_ms(), SHOW_CONNECTED_MS)
             return
-        if self.to_status_at is not None and time.ticks_diff(time.ticks_ms(), self.to_status_at) >= 0:
-            self.to_status_at = None
-            if SCREENS[self.screen] == "Title":
-                self.screen, self.sel = SCREENS.index("Status"), 0
         if self.job is not None:
             if b.pressed(BUTTON_TYPES["CANCEL"]):
                 b.clear()
