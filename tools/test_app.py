@@ -88,7 +88,12 @@ def run_job():
         a.update(16); a.draw(ctx)
     raise AssertionError("job never ended")
 
-press("CONFIRM")                                   # Status: connect
+assert appmod.SCREENS[a.screen] == "Title"
+press("CONFIRM"); press(); press()                 # Title: connect (after drawing "connecting...")
+assert a.slug.connected, a.message
+press("CONFIRM")                                   # connected: on to Status
+assert appmod.SCREENS[a.screen] == "Status"
+press("CONFIRM")                                   # Status: refresh
 assert a.slug.connected and a.status["ping_ms"] >= 0 and a.status["essid"] == "BrainSlug-4DB1", a.status
 press("RIGHT")                                     # Files
 names = [(s, n) for s, n, _ in a.files]
@@ -110,7 +115,7 @@ press("RIGHT")                                     # Debug
 assert a.slug.calls > 50 and a.slug.log, a.slug.calls
 press("CANCEL")
 assert getattr(a, "minimised", False)
-press("RIGHT")                                     # back round to Status
+press("RIGHT"); press("RIGHT")                     # back round (Title) to Status
 assert appmod.SCREENS[a.screen] == "Status"
 press("CONFIRM"); assert a.slug.connected          # Connect
 press("DOWN"); press("CONFIRM")                    # Link: AUTO -> ESP-NOW

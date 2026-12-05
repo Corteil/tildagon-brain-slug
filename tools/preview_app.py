@@ -31,6 +31,10 @@ class PilCtx:
     def restore(self): self.a = self.stack.pop()
     def rotate(self, a): self.a += a
     def move_to(self, x, y): self.pos = (x, y); return self
+
+    def image(self, path, x, y, w, h):
+        im = Image.open(path).convert("RGB").resize((w, h))
+        self.im.paste(im, (x + 120, y + 120))
     def text_width(self, s): return self.d.textlength(s, font=self.font())
 
     def text(self, s):
@@ -70,6 +74,10 @@ sys.path.insert(0, root)
 appmod = importlib.import_module("tildagon_app.app")
 
 a = appmod.BrainSlugApp()
+c = PilCtx(); a.draw(c); c.save_png("title.png")               # not connected
+a.slug.kind, a.slug.link = "espnow", object()
+c = PilCtx(); a.draw(c); c.save_png("title_connected.png")
+a.screen = appmod.SCREENS.index("Status")
 a.status = {"essid": "BrainSlug-4DB1", "ping_ms": 6, "frame": 3000, "espnow": True,
             "running": "ota_1", "spare": "ota_0", "ap": True, "stations": 0, "channel": 1}
 a.slug.kind, a.slug.link = "espnow", object()

@@ -1,7 +1,10 @@
 """Brain Slug: use a 2022 TiDAL badge as a second processor for the Tildagon.
 
-Four screens; LEFT/RIGHT switch between them, UP/DOWN pick a line, CONFIRM acts,
-CANCEL stops a job or sends the app to the background; Exit (Status screen) quits.
+A title screen, then four screens; LEFT/RIGHT switch between them, UP/DOWN pick a
+line, CONFIRM acts, CANCEL stops a job or sends the app to the background; Exit
+(Status screen) quits.
+  Title     the brain slug, BRAIN SLUG along the top edge; CONFIRM connects (the line at
+            the bottom then says connected), CONFIRM again goes on to Status
   Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
             refresh", "Link" (AUTO = ESP-NOW then Wi-Fi; ESP-NOW; WI-FI; USB DEBUG = J8 with
             the usbhost firmware) and "Exit" (closes the link and quits the app)
@@ -27,7 +30,10 @@ from .brainslug_api import Slug
 
 SD = "/sdcard/brainslug"
 FW_DIR = SD + "/firmware"
-SCREENS = ("Status", "Files", "Firmware", "Debug")
+SCREENS = ("Title", "Status", "Files", "Firmware", "Debug")
+HERE = __file__.rsplit("/", 1)[0]
+TITLE_IMAGE = HERE + "/slug_title.jpg"       # tools/make_title_image.py
+TITLE_SIZE = 150
 LINKS = (("auto", "AUTO"), ("espnow", "ESP-NOW"), ("wifi", "WI-FI"), ("usb", "USB DEBUG"))
 STEP_MS = 30                     # work done per frame on a long job
 GREEN = (0.2, 0.95, 0.4)
@@ -74,6 +80,7 @@ class BrainSlugApp(app.App):
         self.files = []          # Files screen: (side, name, size) side "SD" or "TiDAL"
         self.firmwares = []
         self.armed = None        # Firmware: the .bin whose real update was asked for once
+        self.connecting = 0      # frames to wait (so "connecting..." is drawn) before connecting
 
     # --- helpers ---
 
@@ -132,6 +139,14 @@ class BrainSlugApp(app.App):
 
     def act(self):
         name = SCREENS[self.screen]
+        if name == "Title":
+            if self.slug.connected:
+                self.screen = SCREENS.index("Status")
+                self.sel = 0
+            else:
+                self.say("connecting...", WARN)
+                self.connecting = 2      # draw it first: connecting blocks for a moment
+            return
         if name == "Status" and self.sel == 1:
             self.next_link()
             return
@@ -196,6 +211,11 @@ class BrainSlugApp(app.App):
 
     def update(self, delta):
         b = self.buttons
+        if self.connecting:
+            self.connecting -= 1
+            if not self.connecting:
+                self.attempt(self.connect)
+            return
         if self.job is not None:
             if b.pressed(BUTTON_TYPES["CANCEL"]):
                 b.clear()
@@ -255,6 +275,9 @@ class BrainSlugApp(app.App):
     def draw(self, ctx):
         clear_background(ctx)
         name = SCREENS[self.screen]
+        if name == "Title":
+            self.draw_title(ctx)
+            return
         self.text(ctx, "< " + name.upper() + " >", 0, -92, GREEN, 18)
         link = self.slug.kind.upper() if self.slug.connected else "NOT CONNECTED"
         self.text(ctx, link, 0, -72, GREEN if self.slug.connected else MUTED, 13)
@@ -266,11 +289,11 @@ class BrainSlugApp(app.App):
             self.text(ctx, "%d / %d" % (self.job_done, self.job_total), 0, 46, MUTED, 13)
         self.arc_text(ctx, self.message, self.message_rgb)
 
-    def arc_text(self, ctx, s, rgb, r=106, size=13, max_deg=70, min_size=10):
+    def arc_text(self, ctx, s, rgb, r=106, size=13, max_deg=70, min_size=10, top=False):
         """s along the bottom edge of the round screen, centred, upright to a reader
         below; one character at a time, each turned to follow the circle. A long message
         runs up to max_deg either side, in smaller text down to min_size; only past
-        that is it cut with ".."."""
+        that is it cut with "..". top: along the top edge instead, read from above."""
         ctx.text_align = ctx.CENTER
         ctx.text_baseline = ctx.MIDDLE
 
@@ -296,15 +319,31 @@ class BrainSlugApp(app.App):
             while s and sum(widths) + dots > room:
                 s, widths = s[:-1], widths[:-1]
             s, widths = s + "..", widths + [width(".")] * 2
-        angle = sum(widths) / 2 / r      # positive = left of the bottom (y points down)
+        # rotate(+a) turns clockwise (y points down): at the bottom that moves a character
+        # left, at the top right; so the text starts at +half (bottom) or -half (top)
+        step = -1 if top else 1
+        angle = step * sum(widths) / 2 / r
         ctx.rgb(*rgb)
         for c, w in zip(s, widths):
-            a = angle - w / 2 / r
+            a = angle - step * w / 2 / r
             ctx.save()
             ctx.rotate(a)
-            ctx.move_to(0, r).text(c)
+            ctx.move_to(0, -r if top else r).text(c)
             ctx.restore()
-            angle -= w / r
+            angle -= step * w / r
+
+    def draw_title(self, ctx):
+        try:
+            ctx.image(TITLE_IMAGE, -TITLE_SIZE // 2, -TITLE_SIZE // 2 - 4, TITLE_SIZE, TITLE_SIZE)
+        except Exception:
+            pass                         # no picture: the words still show
+        self.arc_text(ctx, "BRAIN SLUG", GREEN, r=100, size=22, top=True)
+        if self.slug.connected:
+            self.arc_text(ctx, "connected", GREEN)
+        elif self.connecting or self.message_rgb in (BAD, WARN):
+            self.arc_text(ctx, self.message, self.message_rgb)
+        else:
+            self.arc_text(ctx, "CONFIRM to connect", MUTED)
 
     def draw_list(self, ctx, rows, top=-48):
         """rows: strings; the selected one is highlighted; scrolls to keep it on screen."""
