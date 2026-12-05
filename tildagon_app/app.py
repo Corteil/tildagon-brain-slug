@@ -1,8 +1,9 @@
 """Brain Slug: use a 2022 TiDAL badge as a second processor for the Tildagon.
 
 Four screens; LEFT/RIGHT switch between them, UP/DOWN pick a line, CONFIRM acts,
-CANCEL stops a job or sends the app to the background.
-  Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots. CONFIRM: connect / refresh
+CANCEL stops a job or sends the app to the background; Exit (Status screen) quits.
+  Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
+            refresh" and "Exit" (closes the link and quits the app)
   Files     SD card (/sdcard/brainslug) and the TiDAL's Brain Slug folder; CONFIRM copies
             the picked file the other way, with a progress bar
   Firmware  .bin files in /sdcard/brainslug/firmware: dry run, then update (asks twice),
@@ -103,6 +104,8 @@ class BrainSlugApp(app.App):
     def lines(self):
         """Number of selectable lines on the current screen."""
         name = SCREENS[self.screen]
+        if name == "Status":
+            return 2                                   # Connect / refresh, Exit
         if name == "Files":
             return len(self.files)
         if name == "Firmware":
@@ -113,6 +116,9 @@ class BrainSlugApp(app.App):
 
     def act(self):
         name = SCREENS[self.screen]
+        if name == "Status" and self.sel == 1:
+            self.exit()
+            return
         if name == "Status" or not self.slug.connected:
             self.attempt(self.connect)
             if self.slug.connected and name == "Files":
@@ -149,6 +155,11 @@ class BrainSlugApp(app.App):
                            lambda ok: ok and self.arm(fname))
         elif name == "Debug":
             self.attempt(lambda: self.say("PING -> %s" % self.slug.call("PING"), GREEN))
+
+    def exit(self):
+        """Close the link (USB host off: the badge's USB comes back) and quit the app."""
+        self.slug.close()
+        self.terminate()
 
     def arm(self, fname):
         self.armed = fname
@@ -247,7 +258,12 @@ class BrainSlugApp(app.App):
             rows.append("firmware %s (spare %s)" % (s.get("running", "?"), s.get("spare", "?")))
             rows.append("Wi-Fi %s, %s joined" % ("up" if s.get("ap") else "down", s.get("stations", 0)))
         for i, row in enumerate(rows):
-            self.text(ctx, row, -92, -48 + 17 * i, TEXT, 14, "l")
+            self.text(ctx, row, -92, -54 + 16 * i, TEXT, 13, "l")
+        for i, label in enumerate(("Refresh" if self.slug.connected else "Connect", "Exit")):
+            y = 30 + 18 * i
+            if self.sel == i:
+                ctx.rgb(*DIM).rectangle(-60, y - 9, 120, 18).fill()
+            self.text(ctx, label, 0, y, TEXT if self.sel == i else MUTED, 15)
 
     def draw_files(self, ctx):
         rows = ["%s %s %d" % ("->" if side == "SD" else "<-", name, size) for side, name, size in self.files]
@@ -270,8 +286,6 @@ class BrainSlugApp(app.App):
                       BAD if not reply or reply.startswith("ERR") else TEXT, 12, "l")
             self.text(ctx, "%d" % ms, 96, y, MUTED, 12)
 
-    def on_exit(self):
-        self.slug.close()
 
 
 __app_export__ = BrainSlugApp

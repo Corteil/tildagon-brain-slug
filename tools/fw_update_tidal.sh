@@ -23,6 +23,7 @@ echo "$BIN: $SIZE bytes, sha256 $SHA, ${#PARTS[@]} parts ${DRY:+(DRY)}"
 mp() { timeout 120 mpremote connect "$PORT" resume "$@"; }
 mp fs cp -f tildagon/slug_update.py :/slug_update.py >/dev/null
 mp fs cp -f tildagon/slug_push.py :/slug_push.py >/dev/null
+mp fs cp -f tildagon/badge_screen.py :/badge_screen.py >/dev/null
 OFFSET=0; T0=$(date +%s)
 for i in "${!PARTS[@]}"; do
     P=${PARTS[$i]}

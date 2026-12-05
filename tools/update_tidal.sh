@@ -20,6 +20,7 @@ for n in os.listdir('/slug_files'):
     os.remove('/slug_files/' + n)" >/dev/null
 for f in "${FILES[@]}"; do mp fs cp -f "$f" ":/slug_files/$(basename "$f")" >/dev/null; echo "on badge: $(basename "$f")"; done
 mp fs cp -f tildagon/slug_push.py :/slug_push.py >/dev/null
+mp fs cp -f tildagon/badge_screen.py :/badge_screen.py >/dev/null
 mp fs cp -f tildagon/slug_update.py :/slug_update.py >/dev/null
 mp fs cp -f tildagon/brainslug_wifi.py :/brainslug_wifi.py >/dev/null   # stock badges: Wi-Fi link
 echo "running on the badge..."

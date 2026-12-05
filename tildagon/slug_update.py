@@ -12,6 +12,10 @@ try:
     from . import slug_push          # inside the Brain Slug badge app
 except ImportError:
     import slug_push                 # loose script on the badge
+try:
+    from . import badge_screen       # inside the app: not used there, but importable
+except ImportError:
+    import badge_screen
 
 # Watchdog for runs that use the USB host link: while it runs dev is off the Pi's USB,
 # and a hang there needed the reset button (2026-12-05). Started when the link opens,
@@ -153,7 +157,9 @@ def main():
     except OSError:
         pass
     log("start")
+    badge_screen.show("Updating TiDAL", "connecting...", foot="badge USB is off meanwhile", force=True)
     link = None
+    ok = False
     try:
         try:
             link = UsbLink()
@@ -165,17 +171,26 @@ def main():
             log("Wi-Fi link " + link.ssid)
         log("PING -> %s" % link.call("PING"))
         t0 = time.ticks_ms()
-        for name in sorted(os.listdir(SRC)):
-            slug_push.push(link.call, SRC + "/" + name, name,
-                           lambda m: log(m + (" (rejoins %d)" % link.rejoins if hasattr(link, "rejoins") else "")))
+        names = sorted(os.listdir(SRC))
+        for i, name in enumerate(names):
+            where = "%s %d/%d" % ("USB" if isinstance(link, UsbLink) else "Wi-Fi", i + 1, len(names))
+            for done, total in slug_push.push_steps(link.call, SRC + "/" + name, name,
+                                                    chunk=getattr(link, "chunk", slug_push.CHUNK)):
+                badge_screen.show("Updating TiDAL", where, name, frac=done / max(total, 1),
+                                  foot="badge USB is off meanwhile")
+            log("sent %s (%d bytes)%s" % (name, os.stat(SRC + "/" + name)[6],
+                " (rejoins %d)" % link.rejoins if hasattr(link, "rejoins") else ""))
         log("files in %d ms%s" % (time.ticks_diff(time.ticks_ms(), t0),
                                   ", %d rejoins" % link.rejoins if hasattr(link, "rejoins") else ""))
+        badge_screen.show("Updating TiDAL", "restarting Brain Slug", force=True)
         log("RELOAD -> %s" % link.call("RELOAD"))   # None is fine: the reply can be lost
         t0 = time.ticks_ms()
         log("back: %s after %d ms" % (wait_back(link), time.ticks_diff(time.ticks_ms(), t0)))
         if hasattr(link, "drain"):
             link.drain()
-        log("ADD 2 3 -> %s" % link.call("ADD 2 3"))
+        reply = link.call("ADD 2 3")
+        log("ADD 2 3 -> %s" % reply)
+        ok = reply == "OK 5"
     except Exception as e:
         log("error %r" % e)
         import sys
@@ -185,6 +200,10 @@ def main():
         if link:
             link.close()
         log("done")
+        badge_screen.show("TiDAL updated" if ok else "Update failed", "see /slug_update.log",
+                          colour=badge_screen.GREEN if ok else badge_screen.RED,
+                          foot="restarting the badge" if _wdt else "", force=True)
+        time.sleep_ms(1500)
         end_run()
 
 

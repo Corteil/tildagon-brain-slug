@@ -17,6 +17,7 @@ app_mod = types.ModuleType("app")
 class App:
     def __init__(self): pass
     def minimise(self): self.minimised = True
+    def terminate(self): self.terminated = True
 app_mod.App = App
 sys.modules["app"] = app_mod
 tokens = types.ModuleType("app_components.tokens"); tokens.clear_background = lambda ctx: None
@@ -109,4 +110,9 @@ press("RIGHT")                                     # Debug
 assert a.slug.calls > 50 and a.slug.log, a.slug.calls
 press("CANCEL")
 assert getattr(a, "minimised", False)
+press("RIGHT")                                     # back round to Status
+assert appmod.SCREENS[a.screen] == "Status"
+press("CONFIRM"); assert a.slug.connected          # Connect
+press("DOWN"); press("CONFIRM")                    # Exit
+assert getattr(a, "terminated", False) and not a.slug.connected
 print("app tests pass (%d calls)" % a.slug.calls)

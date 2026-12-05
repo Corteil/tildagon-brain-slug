@@ -11,6 +11,7 @@ for _name in ("slug_update", "slug_push"):
     sys.modules.pop(_name, None)   # resume keeps old copies loaded
 from slug_update import UsbLink, end_run, feed
 import slug_push
+import badge_screen
 
 LOG = "/fw_update.log"
 
@@ -22,7 +23,9 @@ def log(msg):
 
 with open(LOG, "w") as f:
     f.write("")
+badge_screen.show("TiDAL firmware", "connecting...", foot="badge USB is off meanwhile", force=True)
 link = None
+ok = True
 try:
     link = UsbLink()
     log("USB link, frame %d, chunk %d" % (link.max_frame, link.chunk))
@@ -38,16 +41,24 @@ try:
                 raise OSError("BEGIN refused")
         elif parts[0] == "PART":
             t0 = time.ticks_ms()
+            badge_screen.show("TiDAL firmware", "sending from %d KB" % (int(parts[1]) // 1024),
+                              foot="badge USB is off meanwhile", force=True)
             end = slug_push.push_firmware_part(link.call, "/fw_part.bin", int(parts[1]), log, chunk=link.chunk)
             ms = time.ticks_diff(time.ticks_ms(), t0)
             log("part to %d in %d ms" % (end, ms))
         elif parts[0] == "END":
+            badge_screen.show("TiDAL firmware", "checking...", force=True)
             reply = link.call("FW END", 60000)   # the read-back check takes a while
             log("FW END -> %s" % reply)
+            ok = bool(reply) and reply.startswith("OK")
 except Exception as e:
     log("error %r" % e)
+    ok = False
 finally:
     if link:
         link.close()
     log("done")
+badge_screen.show("Part sent" if ok else "Firmware: error", "see /fw_update.log",
+                  colour=badge_screen.GREEN if ok else badge_screen.RED, foot="restarting the badge", force=True)
+time.sleep_ms(1500)
 end_run()
