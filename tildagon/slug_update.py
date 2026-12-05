@@ -157,7 +157,7 @@ def main():
     except OSError:
         pass
     log("start")
-    badge_screen.show("Updating TiDAL", "connecting...", foot="badge USB is off meanwhile", force=True)
+    badge_screen.show("Updating TiDAL", "connecting...", foot="USB off meanwhile", force=True)
     link = None
     ok = False
     try:
@@ -177,7 +177,7 @@ def main():
             for done, total in slug_push.push_steps(link.call, SRC + "/" + name, name,
                                                     chunk=getattr(link, "chunk", slug_push.CHUNK)):
                 badge_screen.show("Updating TiDAL", where, name, frac=done / max(total, 1),
-                                  foot="badge USB is off meanwhile")
+                                  foot="USB off meanwhile")
             log("sent %s (%d bytes)%s" % (name, os.stat(SRC + "/" + name)[6],
                 " (rejoins %d)" % link.rejoins if hasattr(link, "rejoins") else ""))
         log("files in %d ms%s" % (time.ticks_diff(time.ticks_ms(), t0),

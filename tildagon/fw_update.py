@@ -23,7 +23,7 @@ def log(msg):
 
 with open(LOG, "w") as f:
     f.write("")
-badge_screen.show("TiDAL firmware", "connecting...", foot="badge USB is off meanwhile", force=True)
+badge_screen.show("TiDAL firmware", "connecting...", foot="USB off meanwhile", force=True)
 link = None
 ok = True
 try:
@@ -42,7 +42,7 @@ try:
         elif parts[0] == "PART":
             t0 = time.ticks_ms()
             badge_screen.show("TiDAL firmware", "sending from %d KB" % (int(parts[1]) // 1024),
-                              foot="badge USB is off meanwhile", force=True)
+                              foot="USB off meanwhile", force=True)
             end = slug_push.push_firmware_part(link.call, "/fw_part.bin", int(parts[1]), log, chunk=link.chunk)
             ms = time.ticks_diff(time.ticks_ms(), t0)
             log("part to %d in %d ms" % (end, ms))

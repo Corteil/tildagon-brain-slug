@@ -45,7 +45,7 @@ def push(call, local, remote, log=print, tries=3, chunk=CHUNK):
                 call("ABORT")
                 raise OSError("DATA %s at %d: %s" % (remote, offset, reply))
             offset += len(data)
-    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries)
+    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries * 2)  # closing the file can stall a few s
     if reply != "OK":
         raise OSError("END %s: %s" % (remote, reply))
     log("sent %s (%d bytes)" % (remote, size))
@@ -91,7 +91,7 @@ def push_steps(call, local, remote, tries=3, chunk=CHUNK):
                 raise OSError("DATA at %d: %s" % (offset, reply))
             offset += len(data)
             yield offset, size
-    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries)
+    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries * 2)  # closing the file can stall a few s
     if reply != "OK":
         raise OSError("END: %s" % reply)
 

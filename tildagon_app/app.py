@@ -35,6 +35,19 @@ BAD = (1.0, 0.35, 0.3)
 WARN = (1.0, 0.75, 0.15)
 
 
+def fit(s, y, size, x=0, align="c"):
+    """Shorten s so it stays inside the round screen at height y (radius 120, 4 px spare).
+    Text width is about 0.55 x font size a character."""
+    s = str(s)
+    h = abs(y) + size * 0.5
+    if h >= 116:
+        return ""
+    half = (116 * 116 - h * h) ** 0.5
+    width = 2 * half if align == "c" else half - x
+    room = int(width / (size * 0.55))
+    return s if len(s) <= room else s[:max(room - 2, 1)] + ".."
+
+
 def sd_files(folder):
     try:
         return sorted(n for n in os.listdir(folder) if not os.stat(folder + "/" + n)[0] & 0x4000)
@@ -223,7 +236,7 @@ class BrainSlugApp(app.App):
         ctx.font_size = size
         ctx.text_align = ctx.LEFT if align == "l" else ctx.CENTER
         ctx.text_baseline = ctx.MIDDLE
-        ctx.rgb(*rgb).move_to(x, y).text(s)
+        ctx.rgb(*rgb).move_to(x, y).text(fit(s, y, size, x, align))
 
     def draw(self, ctx):
         clear_background(ctx)
@@ -237,7 +250,7 @@ class BrainSlugApp(app.App):
             ctx.rgb(*DIM).rectangle(-80, 60, 160, 10).fill()
             ctx.rgb(*GREEN).rectangle(-80, 60, 160 * frac, 10).fill()
             self.text(ctx, "%d / %d" % (self.job_done, self.job_total), 0, 46, MUTED, 13)
-        self.text(ctx, self.message[:30], 0, 84, self.message_rgb, 13)
+        self.text(ctx, self.message, 0, 80, self.message_rgb, 13)
 
     def draw_list(self, ctx, rows, top=-48):
         """rows: strings; the selected one is highlighted; scrolls to keep it on screen."""
@@ -246,7 +259,7 @@ class BrainSlugApp(app.App):
             y = top + 17 * i
             if first + i == self.sel:
                 ctx.rgb(*DIM).rectangle(-100, y - 8, 200, 16).fill()
-            self.text(ctx, row[:26], -92, y, TEXT if first + i == self.sel else MUTED, 14, "l")
+            self.text(ctx, row, -92, y, TEXT if first + i == self.sel else MUTED, 14, "l")
 
     def draw_status(self, ctx):
         s = self.status

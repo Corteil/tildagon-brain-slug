@@ -7,7 +7,7 @@ for _name in ("slug_update", "slug_push"):
     sys.modules.pop(_name, None)   # resume keeps old copies loaded
 from slug_update import UsbLink, end_run, feed
 import badge_screen
-badge_screen.show('USB benchmark', "over J8", foot="badge USB is off meanwhile", force=True)
+badge_screen.show('USB benchmark', "over J8", foot="USB off meanwhile", force=True)
 
 with open("/usb_bench.log", "w") as out:
     link = None
