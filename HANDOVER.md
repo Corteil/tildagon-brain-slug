@@ -137,3 +137,11 @@ the Pi's USB (REPL) or in the stock badge's J8 to confirm, then give read_frame 
 Badge side: a receive buffer error restarts the radio and empties its peer list, so
 brainslug_espnow re-adds the TiDAL when a send fails; END now waits up to 60 s and its
 time is logged (0.2-0.3 s normally).
+
+TiDAL in the stock badge's J8 (2026-12-05, late): espnow_test 2/2 clean; 5 full updates
+in a row from the stock badge over ESP-NOW all OK (files 9-10.5 s, back after RELOAD in
+~4.5 s). No deaf spells: fits the theory that they came from J8 traffic with dev. Two runs
+had one END taking ~25 s (slug.bin, espnow_link.py): the TiDAL's file system stalls
+sometimes when closing/renaming; covered by the 60 s END wait (slug_push.END_MS).
+Still to do: read_frame() without a blocking sys.stdin.read(n) (1.18 has no way to ask how
+much is waiting, so it needs either a firmware helper or a slower poll-per-character path).
