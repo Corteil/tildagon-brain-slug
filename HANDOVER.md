@@ -47,3 +47,10 @@ For when both badges are on the bench. Everything here is unverified; the API na
 - The launcher (`app_launcher.main`) with setting `uart_menu_app` on (the default) runs the scheduler and apps in a second thread while the main thread runs `term_menu.UartMenu` on the USB serial, which reads stdin all the time: it would race Brain Slug for the commands. With the setting off, the launcher runs the scheduler on the main thread and there is no serial menu.
 - Left on the TiDAL: `/slug_start.py` (starts Brain Slug without the launcher, for tests from the Pi).
 - Launched by the real launcher (`badge2022/slug_launch.py`: Launcher as boot.py runs it, then `launch('brain_slug', 'BrainSlug')` as a button press does), with `uart_menu_app` false in the TiDAL's settings.json (Brian's choice; backup of settings.json in ~/Code/tidal_backup_2026-11-28/): all commands right, 200 ADDs 0 bad, median 6.2 ms, max 8.1 ms (`tools/tidal_bench.py`). The launcher prints `list_user_apps took 0.1s` and `Creating app brain_slug.BrainSlug...` first: the Tildagon demo now skips lines that aren't replies.
+
+## J8 attach, 2026-12-05 (TiDAL straight into J8 of badge 64e833, both orientations)
+
+- Not detected: `pd.Host().connected()` False, `VBUS_SW` (`ePin((2, 4))`) 0.
+- `power.Enable5V(True)` by hand closes VBUS_SW (reads 1), still no attach; switched back off afterwards.
+- J8's FUSB302 (I2C bus 0, address 0x22), read only: Switches0 0xC0 (both CC pull-ups), Control2 0xA7 (toggle on, source polling): set up as `fusb_setup_host` leaves it. Status1A 0x00 (TOGSS 000: still toggling, no Rd seen on CC1 or CC2). Status0 0x03: VBUSOK 0, even with VBUS_SW closed.
+- So J8 sees no 5.1 kohm on either CC pin from the TiDAL plug. Next: J8 with a known USB-C device on a C-to-C cable, and a meter on the TiDAL plug's CC pins to GND.
