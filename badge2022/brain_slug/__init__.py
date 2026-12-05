@@ -7,12 +7,15 @@
 # Commands: PING, ADD a b, TICKS; PUT / DATA / END / ABORT send it new files
 # (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL;
 # WIFI reports the access point, WIFI UP restarts it.
+# Pairing (pairing.py) is an option, off by default: TiDAL setting
+# "brain_slug_pairing" True makes Wi-Fi badges pair by a joystick press first.
 from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
 import sys, time, uselect, network, socket, ubinascii
 from . import slug_art as art
 from .updater import Updater
+from .pairing import Pairing
 try:
     import vga2_8x8 as SMALL
 except ImportError:
@@ -24,6 +27,7 @@ HEARD_MS = 5000   # an icon stays bright this long after its link last carried a
 ROTATION = 180    # portrait with the USB-C plug at the bottom (checked on the TiDAL): drips point at it
 PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
+HOLD_CLEAR_MS = 3000   # joystick held this long forgets every paired badge
 MAX_LINE = 1100   # longest line kept; USB input itself only buffers ~256 characters
 
 
@@ -67,6 +71,12 @@ class BrainSlug(TextApp):
         self.udp_at = None
         self.shown = None        # icon state on screen, to redraw only on a change
         self.updater = Updater()
+        # Off unless the setting is on (untested on the TiDAL as of 2026-12-05).
+        self.pairing = Pairing() if settings.get("brain_slug_pairing", False) else None
+        self.joy_down_at = None  # ticks the joystick centre went down
+        self.joy_cleared = False
+        self.prompt_shown = None # badge id on the pairing prompt, as drawn
+        self.note = ""           # one-off message for the info lines
         self.after = None        # "reload" or "reset" once the reply has gone
 
     def start_ap(self):
@@ -116,13 +126,15 @@ class BrainSlug(TextApp):
         try:
             while BUTTON_FRONT.value() and not self.after:  # button pulled up: 0 pressed
                 now = time.ticks_ms()
-                if self.tick():
+                if self.tick() or self.joystick(now):
                     dirty = True
                     last = now
                 elif time.ticks_diff(now, last) > QUIET_MS:
                     if dirty:
                         self.draw()  # only once the commands stop
                         dirty = False
+                    elif self.pairing and self.pairing.prompt() != self.prompt_shown:
+                        self.draw()  # a pairing prompt timed out
                     elif self.icon_state() != self.shown:
                         self.draw_icons()   # a link went quiet, or a station joined
                     last = now
@@ -160,12 +172,39 @@ class BrainSlug(TextApp):
                 del sys.modules[key]
         launcher.launch(name, type(self).__name__)
 
-    def command(self, cmd):
-        """Answer one command line; note it for the screen."""
+    def joystick(self, now):
+        """Pairing: a press accepts the badge on the prompt; a 3 s hold forgets all.
+        True if the screen needs redrawing."""
+        if not self.pairing:
+            return False
+        down = not JOY_CENTRE.value()        # pulled up: 0 while pressed
+        if down and self.joy_down_at is None:
+            self.joy_down_at = now
+            badge = self.pairing.confirm()
+            if badge:
+                self.note = "PAIRED " + badge
+                return True
+        elif down and self.joy_down_at is not None:
+            if time.ticks_diff(now, self.joy_down_at) > HOLD_CLEAR_MS and not self.joy_cleared:
+                self.pairing.clear()
+                self.joy_cleared = True     # once per hold
+                self.note = "PAIRS CLEARED"
+                return True
+        elif not down:
+            self.joy_down_at = None
+            self.joy_cleared = False
+        return False
+
+    def command(self, cmd, addr=None):
+        """Answer one command line (addr: the sender, for Wi-Fi); note it for the screen."""
         parts = cmd.split()
         try:
             if not parts:
                 reply = "ERR empty"
+            elif addr is not None and self.pairing and parts[0] in ("PAIR", "HELLO"):
+                reply = self.pairing.handle(parts, addr) or "ERR args"
+            elif addr is not None and self.pairing and parts[0] != "PING" and not self.pairing.allowed(addr):
+                reply = "ERR not paired"
             elif parts[0] == "WIFI":
                 if parts[1:] == ["UP"]:
                     self.stop_ap()
@@ -205,8 +244,22 @@ class BrainSlug(TextApp):
         art.draw_icons(display, SMALL, *self.shown)
 
     def draw(self):
-        """Top line: the status boxes. Below, above the picture: counts and last command."""
+        """Top line: the status boxes and this TiDAL's id. Below, above the picture:
+        counts and last command, or the pairing prompt."""
         self.draw_icons()
+        tag = self.ssid[-4:]
+        display.text(SMALL, tag, (art.W - 8 * len(tag)) // 2, 2, art.GREEN, BLACK)
+        asking = self.pairing.prompt() if self.pairing else None
+        self.prompt_shown = asking
+        if asking:
+            display.text(SMALL, "%-16s" % ("PAIR " + asking + "?"), 0, 20, BLACK, art.GREEN)
+            display.text(SMALL, "%-16s" % "PRESS JOYSTICK", 0, 32, art.GREEN, BLACK)
+            return
+        if self.note:
+            display.text(SMALL, "%-16s" % self.note, 0, 20, art.GREEN, BLACK)
+            display.text(SMALL, "%-16s" % self.last[:16], 0, 32, art.GREEN, BLACK)
+            self.note = ""
+            return
         counts = "USB %d WIFI %d" % (self.count - self.udp, self.udp)
         display.text(SMALL, "%-16s" % counts[:16], 0, 20, art.GREEN, BLACK)
         display.text(SMALL, "%-16s" % self.last[:16], 0, 32, art.GREEN, BLACK)
@@ -229,7 +282,7 @@ class BrainSlug(TextApp):
                 data, addr = self.sock.recvfrom(MAX_LINE)
             except OSError:
                 break               # nothing waiting
-            reply = self.command(data.decode().strip())
+            reply = self.command(data.decode().strip(), addr)
             try:
                 self.sock.sendto(reply.encode(), addr)
             except OSError:

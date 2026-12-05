@@ -84,3 +84,14 @@ Empty J8 on 64e833:
 - `tildagon/usb_demo.py`, TiDAL (Brain Slug rev 6) in dev's J8: opened 0.4 s after start(), device (5840, 4372) = 16d0:1114. PING/ADD/ADD x 1/TICKS/BOGUS right; 100 ADDs 0 bad, median 4.3 / 4.1 / 13.0 ms over three runs (max 7.6 / 7.7 / 13.8). Host stopped and the REPL came back each time.
 - The first bytes written after opening are lost (first PING never answered, 2 of 2 runs). The demo now writes a bare newline after connecting and drops any reply: all five commands right after that.
 - To look at: why one run's median was 13 ms (TiDAL loop or its Wi-Fi?); a single ~1.2 s call (`ADD x 1`) in run 1 only; the first-bytes loss (DTR timing on the TiDAL side?).
+
+## Updates and pairing (2026-12-05)
+
+- Update the TiDAL's Brain Slug app from the Pi through a badge: `tools/update_tidal.sh [port] [files...]`. Dev (default port): USB in J8, solid (whole app ~47 s). Stock badge: the TiDAL's Wi-Fi, ~14 s when it works, but about half the runs the badge cannot rejoin the TiDAL's network after RELOAD (unresolved).
+- Brain Slug commands for this: `PUT`/`DATA`/`END`/`ABORT` (updater.py), `RELOAD`, `RESET`, `WIFI`, `WIFI UP`. DATA blocks are 144 bytes: the TiDAL's USB input holds only ~256 characters.
+- After copying files straight onto the TiDAL with mpremote, `machine.reset()` it: `resume` keeps the old app loaded.
+- **Pairing (rev 9, off by default, not yet tried on the TiDAL).** Turn on at the TiDAL REPL: `import settings; settings.set("brain_slug_pairing", True); settings.save()`, then RELOAD or relaunch. With it on, Wi-Fi senders must pair first; USB in J8 is always trusted. The TiDAL's ID (e.g. `4DB1`) shows between the USB and WIFI boxes.
+  - On the badge: `import brainslug_wifi; brainslug_wifi.Link(pair=True)`. The TiDAL shows `PAIR <badge id>?` / `PRESS JOYSTICK` for 30 s; press the joystick centre. The key is kept on the badge in `/brainslug_pairs.json` and on the TiDAL in `/brain_slug_pairs.json` (outside the app folder, so updates keep it).
+  - After that `Link()` (and `update_tidal.sh` on a stock badge) picks the paired TiDAL and says HELLO with the key each time it joins. Hold the joystick 3 s to forget all badges.
+  - Wi-Fi password stays `brainslug` for now.
+  - PC tests: `tools/test_pairing.py`, `tools/test_updater.py`.
