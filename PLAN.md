@@ -20,7 +20,11 @@ Line-rate needs come from this choice: a few lines a second is fine over anythin
 
 Decision (Brian, 2026-12-05): a. proof of concept first. Done when PING / ADD round-trips over J8; b/c come later.
 
-## Phase 1: bench checks, stock firmware (badge needed, ask first)
+Decision (Brian, 2026-12-05, after phases 1-2): two tracks.
+- **Wi-Fi for badges on stock firmware:** the TiDAL's Brain Slug app runs its own access point and answers on UDP; J8 only powers it. No firmware change on either badge. Code: `badge2022/brain_slug` (rev 4), `tildagon/brainslug_wifi.py`, `tildagon/wifi_demo.py`.
+- **USB host firmware for dev:** a general `usbhost` module, not TiDAL-only: USB serial (CDC-ACM) devices first, which covers the TiDAL, then HID (keyboards, gamepads), maybe mass storage later. Aim for something that could go upstream to emfcamp/badge-2024-software.
+
+## Phase 1: bench checks, stock firmware: DONE 2026-12-05 (see HANDOVER.md)
 
 Follow HANDOVER.md stages 1 and 2. Results go into HANDOVER.md "Record results here".
 1. Flash `responder.py` onto the TiDAL as `main.py`; test PING / ADD from the Pi over its USB serial. Note its VID:PID and whether it enumerates as TinyUSB CDC or USB-Serial-JTAG (both are CDC-ACM to a host).
@@ -30,7 +34,7 @@ Follow HANDOVER.md stages 1 and 2. Results go into HANDOVER.md "Record results h
 
 Exit: power works and mux polarity is known. If power or the mux fail, stop and rethink before any C.
 
-## Phase 2: debug path off USB
+## Phase 2: debug path off USB (for phase 3)
 
 While the mux points at J8, the Tildagon loses its REPL on J7. Before custom firmware, pick how to see output:
 - write a log file and read it after `stop()` (simplest), or
@@ -39,7 +43,7 @@ While the mux points at J8, the Tildagon loses its REPL on J7. Before custom fir
 
 Add a watchdog to the test script: `stop()` after N seconds whatever happens, so the badge always comes back to J7.
 
-## Phase 3: firmware (Docker build, new recipe)
+## Phase 3: usbhost firmware (Docker build, new recipe)
 
 Add a recipe `builds/brain-slug/` in tildagon-firmware-builds rather than building ad hoc.
 1. Patch `usb.c`: expose the PHY handle (or add `usb_phy_release()` / `usb_phy_restore()`).
@@ -58,9 +62,9 @@ Run `tildagon_host_demo.py` with the TiDAL in J8. Expect `PONG` and `OK 5`. Then
 
 Depending on Phase 0: a small framed protocol (length + type + CRC, like the Ace player-id envelope), a Python wrapper (`brainslug.call()`), and one real demo. Tidy the repo, README status, tag v0.1.0.
 
-## Fallback if USB host turns out too hard
+## Without the firmware
 
-Keep J8 for power only and send the data over ESP-NOW (both badges are ESP32-S3; ESP-NOW Link already does this). No custom firmware on the Tildagon, at the cost of radio latency. Decide at the end of Phase 3 if teardown/restart of TinyUSB will not behave.
+The Wi-Fi track above. ESP-NOW is the other radio option (needs MicroPython 1.21+ on the TiDAL, i.e. a reflash).
 
 ## Risks
 
