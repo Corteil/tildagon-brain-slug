@@ -1,12 +1,17 @@
-# Brain Slug: a TiDAL (2022 EMF badge) launcher app that answers line commands on its
-# USB serial port, for a Tildagon host on J8 (or a computer). Same commands as
-# ../responder.py. Polls stdin from a scheduler timer, so buttons and Back still work.
+# Brain Slug: a TiDAL (2022 EMF badge) launcher app that answers line commands for a
+# Tildagon. Same commands as ../responder.py, on two links at once:
+# - USB serial, for a Tildagon with the usbhost firmware (TiDAL in its J8 port);
+# - UDP on its own Wi-Fi access point, for a Tildagon on stock firmware (J8 then only
+#   powers the TiDAL). Network BrainSlug-XXXX (last MAC bytes), password PASSWORD,
+#   the TiDAL at 192.168.4.1, port PORT; one command per datagram, reply to the sender.
 from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
-import sys, time, uselect
+import sys, time, uselect, network, socket, ubinascii
 
 QUIET_MS = 250    # redraw the screen only after this long without a command
+PORT = 5005
+PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
 
 
 def handle(cmd):
@@ -43,12 +48,31 @@ class BrainSlug(TextApp):
         self.last = ""
         self.poll = uselect.poll()
         self.poll.register(sys.stdin, uselect.POLLIN)
+        self.ap = network.WLAN(network.AP_IF)
+        mac = ubinascii.hexlify(self.ap.config("mac")).decode()
+        self.ssid = "BrainSlug-" + mac[-4:].upper()
+        self.sock = None
+        self.udp = 0
+
+    def start_ap(self):
+        self.ap.active(True)
+        self.ap.config(essid=self.ssid, password=PASSWORD, authmode=network.AUTH_WPA2_PSK)
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.bind(("0.0.0.0", PORT))
+        self.sock.setblocking(False)
+
+    def stop_ap(self):
+        if self.sock:
+            self.sock.close()
+            self.sock = None
+        self.ap.active(False)
 
     def on_activate(self):
         super().on_activate()
         sched = get_scheduler()
         was = sched.sleep_enabled
         sched.sleep_enabled = False  # not set_sleep_enabled(): it prints on our serial line
+        self.start_ap()
         self.draw()
         dirty = False
         last = time.ticks_ms()
@@ -64,15 +88,18 @@ class BrainSlug(TextApp):
                 time.sleep_ms(2)
         finally:
             sched.sleep_enabled = was
+            self.stop_ap()
         while not BUTTON_FRONT.value():
             time.sleep_ms(10)        # wait for release so the launcher doesn't see it
         self.navigate_back()
 
     def draw(self):
         w = self.window
-        w.println("Waiting on USB", 0)
-        w.println("Answered: %d" % self.count, 1)
-        w.println(self.last[:20], 2)
+        w.println("USB + Wi-Fi", 0)
+        w.println(self.ssid, 1)
+        w.println("Answered: %d" % self.count, 2)
+        w.println("over Wi-Fi: %d" % self.udp, 3)
+        w.println(self.last[:20], 4)
 
     def tick(self):
         """Read what has arrived; answer each whole line. True if anything was answered."""
@@ -89,6 +116,21 @@ class BrainSlug(TextApp):
                     got = True
             elif ch >= " " and len(self.buf) < 200:
                 self.buf += ch      # control bytes (REPL leftovers) are dropped
+        while self.sock:
+            try:
+                data, addr = self.sock.recvfrom(256)
+            except OSError:
+                break               # nothing waiting
+            cmd = data.decode().strip()
+            reply = handle(cmd)
+            try:
+                self.sock.sendto(reply.encode(), addr)
+            except OSError:
+                pass
+            self.count += 1
+            self.udp += 1
+            self.last = cmd + " " + reply
+            got = True
         return got
 
 
