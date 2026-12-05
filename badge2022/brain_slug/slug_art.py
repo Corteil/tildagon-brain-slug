@@ -133,6 +133,26 @@ def link_colour(up, heard):
 
 
 def draw_icons(g, usb_up, usb_heard, wifi_up, wifi_heard):
-    g.fill_rect(0, 0, W, 36, BLACK)
-    usb_icon(g, 22, 3, link_colour(usb_up, usb_heard))
-    wifi_icon(g, 82, 3, link_colour(wifi_up, wifi_heard))
+    g.fill_rect(0, 0, 27, 34, BLACK)
+    g.fill_rect(W - 35, 0, 35, 34, BLACK)
+    usb_icon(g, 0, 2, link_colour(usb_up, usb_heard))
+    wifi_icon(g, W - 35, 2, link_colour(wifi_up, wifi_heard))
+
+
+def draw_image(g, path, rows=16):
+    """Draw slug.bin (from tools/make_slug_image.py) centred, bottom on the bottom edge.
+    Returns its top y, or None if there is no picture (then draw_slug() is the fallback)."""
+    try:
+        f = open(path, "rb")
+    except OSError:
+        return None
+    with f:
+        head = f.read(4)
+        w, h = head[0] | head[1] << 8, head[2] | head[3] << 8
+        x, top = (W - w) // 2, H - h
+        y = top
+        while y < H:
+            n = min(rows, H - y)
+            g.blit_buffer(f.read(w * n * 2), x, y, w, n)
+            y += n
+    return top

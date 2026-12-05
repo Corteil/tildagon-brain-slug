@@ -91,7 +91,8 @@ class BrainSlug(TextApp):
         turned_from = self.get_rotation()
         self.set_rotation(ROTATION, redraw=False)
         display.fill(BLACK)
-        art.draw_slug(display)
+        if art.draw_image(display, __file__.rsplit("/", 1)[0] + "/slug.bin") is None:
+            art.draw_slug(display)
         self.draw()
         dirty = False
         last = time.ticks_ms()
@@ -135,13 +136,12 @@ class BrainSlug(TextApp):
         art.draw_icons(display, *self.shown)
 
     def draw(self):
+        """Icons in the top corners, the network between them, counts above the picture."""
         self.draw_icons()
-        lines = ("USB %d" % (self.count - self.udp), "WIFI %d" % self.udp,
-                 "", self.ssid, "pw " + PASSWORD, self.last[:16])
-        y = 40
-        for text in lines:
-            display.text(SMALL, "%-16s" % text, 0, y, art.GREEN, BLACK)
-            y += 10
+        for y, text in ((4, "BrainSlug"), (14, self.ssid[9:]), (24, PASSWORD)):
+            display.text(SMALL, "%-9s" % text, 28, y, art.GREEN, BLACK)
+        counts = "USB %d WIFI %d" % (self.count - self.udp, self.udp)
+        display.text(SMALL, "%-16s" % counts[:16], 0, 36, art.GREEN, BLACK)
 
     def tick(self):
         """Read what has arrived; answer each whole line. True if anything was answered."""
