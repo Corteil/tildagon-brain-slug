@@ -44,6 +44,12 @@ class UsbLink:
                     return got
         return None
 
+    def drain(self):
+        """Drop replies still on their way (from PINGs that timed out while waiting)."""
+        time.sleep_ms(300)
+        self.u.read(512, 50)
+        self.buf = b""
+
     def close(self):
         self.u.stop()
 
@@ -79,6 +85,8 @@ def main():
         log("files in %d ms" % time.ticks_diff(time.ticks_ms(), t0))
         log("RELOAD -> %s" % link.call("RELOAD"))
         log("back: %s" % wait_back(link))
+        if hasattr(link, "drain"):
+            link.drain()
         log("ADD 2 3 -> %s" % link.call("ADD 2 3"))
     except Exception as e:
         log("error %r" % e)
