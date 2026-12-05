@@ -1,7 +1,7 @@
-# Brain Slug screen art: an original garden slug (side view) drawn as a green outline,
-# with brain folds on its mantle, and USB / Wi-Fi status icons. Portrait, 135 x 240.
-# The slug's foot runs along the bottom edge: the end with the TiDAL's USB-C plug, so
-# it points at the badge the TiDAL is plugged into.
+# Brain Slug screen art: an original brain slug (an upright goo blob with a brain for a
+# dome) drawn as a green outline, and USB / Wi-Fi status icons. Portrait, 135 x 240.
+# Its drips run down to the bottom edge: the end with the TiDAL's USB-C plug, so they
+# point at the badge the TiDAL is plugged into.
 #
 # Everything is drawn with line() and fill_rect() only, through any object that has
 # them (the TiDAL's st7789 display, or tools/preview_slug.py on a PC).
@@ -59,48 +59,52 @@ def disc(g, cx, cy, r, c):
         g.fill_rect(cx - dx, cy + dy, 2 * dx + 1, 1, c)
 
 
-# The slug, tail tip on the left, head on the right, foot on y = FOOT.
-FOOT = 228
-BACK = [(4, FOOT - 2), (18, 219), (34, 209), (48, 197), (58, 181), (66, 161),
-        (80, 143), (98, 137), (114, 141), (125, 155), (129, 175), (130, 197),
-        (128, 215), (122, FOOT)]
-# Lower edge of the mantle (the saddle over the front half), where the folds sit.
-MANTLE = [(54, 188), (74, 200), (98, 205), (118, 201), (130, 195)]
+# The slug: an upright blob whose dome is a brain, two small eyes, and drips that run
+# down to the bottom edge (the USB-C end, towards the badge).
+CX, CY = 67, 168           # centre of the dome
+RX, RY = 54, 52
+FOOT = 232                 # lowest point of the drips
+
+
+def dome_point(deg, scale=1.0, lobes=0.035):
+    """A point on the brain-lobed dome: 0 = right, 90 = top, 180 = left."""
+    a = math.radians(deg)
+    k = scale * (1 + lobes * math.cos(math.radians(deg * 9)))
+    return (CX + RX * k * math.cos(a), CY - RY * k * math.sin(a))
+
+
+def outline():
+    pts = [dome_point(d) for d in range(0, 181, 5)]          # right, over the top, left
+    left, right = pts[-1][0], pts[0][0]
+    body = [(left + 1, CY + 18), (left + 4, CY + 34)]
+    # Bottom edge, left to right: four drips of different lengths.
+    drips = [(22, 214), (26, FOOT - 6), (31, FOOT), (37, FOOT - 6), (42, 210),
+             (52, 213), (59, FOOT - 2), (66, FOOT + 1), (73, FOOT - 3), (79, 212),
+             (87, 214), (92, FOOT - 10), (97, FOOT - 7), (102, 214),
+             (110, 206), (114, 220), (118, 222), (121, 212)]
+    side = [(right - 3, CY + 30), (right - 1, CY + 16)]
+    return chaikin(pts + body + drips + side + [pts[0]], 2)
 
 
 def draw_slug(g, c=GREEN, fold=FOLD):
-    back = chaikin(BACK)
-    polyline(g, back, c, 2)
-    # Foot: a slight ripple, as a slug's foot moves in waves.
-    foot = [(x, FOOT + (1 if (x // 6) % 2 else 0)) for x in range(4, 124, 3)] + [(122, FOOT)]
-    polyline(g, foot, c, 2)
-    polyline(g, chaikin(MANTLE), c, 1)
-    # Brain folds: wavy ridges filling the mantle, each fitted inside the outline.
-    for i, y in enumerate(range(193, 143, -7)):
-        inside = [p[0] for p in back if p[1] <= y - 4]
-        if len(inside) < 2:
-            continue
-        x0, x1 = min(inside) + 4, max(inside) - 4
-        pts = []
-        x = x0
-        while x <= x1:
-            pts.append((x, y + 2.5 * math.sin(x * 0.42 + i * 1.9) * (1 if i % 2 else 0.8)))
-            x += 2
-        polyline(g, pts, fold)
-    # Breathing hole on the mantle's right edge.
-    disc(g, 123, 199, 2, BLACK)
-    arc(g, 123, 199, 2, 0, 360, c, 1, 8)
-    # Wrinkles along the tail.
-    for x in range(20, 64, 10):
-        y = FOOT - 4
-        g.line(x, y, x + 5, y - 6 - (x - 20) // 8, fold)
-    # Upper tentacles (eyes at the tips) and lower feelers.
-    for (x0, y0, x1, y1) in ((108, 139, 112, 110), (120, 146, 131, 120)):
-        g.line(x0, y0, x1, y1, c)
-        g.line(x0 + 1, y0, x1 + 1, y1, c)
-        disc(g, x1, y1, 3, c)
-    g.line(127, 214, 133, 222, c)
-    g.line(126, 220, 131, 228, c)
+    polyline(g, outline(), c, 2)
+    # Brain: a fissure down the middle, then wobbly folds in each half.
+    polyline(g, [(CX + 1.5 * math.sin(y * 0.5), y) for y in range(CY - RY + 3, CY - 8, 2)], fold)
+    for i, scale in enumerate((0.82, 0.62, 0.42)):
+        for (d0, d1) in ((8, 84), (96, 172)):
+            pts = [dome_point(d, scale, 0) for d in range(d0, d1 + 1, 3)]
+            pts = [(x + 2.2 * math.sin(n * 1.3 + i), y + 2.2 * math.cos(n * 1.1 + i))
+                   for n, (x, y) in enumerate(pts)]
+            polyline(g, pts, fold)
+    # Where the brain meets the goo: a wavy line across the body.
+    polyline(g, [(x, CY + 2 + 2 * math.sin(x * 0.35)) for x in range(CX - RX + 4, CX + RX - 3, 2)], fold)
+    # Two small eyes, looking up at the screen's reader.
+    for ex in (CX - 17, CX + 17):
+        disc(g, ex, CY + 20, 7, c)
+        disc(g, ex, CY + 20, 5, BLACK)
+        disc(g, ex + 1, CY + 18, 2, c)
+    # A small mouth.
+    arc(g, CX, CY + 28, 6, 200, 340, c, 1, 8)
 
 
 def usb_icon(g, x, y, c):
