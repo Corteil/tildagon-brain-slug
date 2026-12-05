@@ -4,7 +4,8 @@ A title screen, then four screens; LEFT/RIGHT switch between them, UP/DOWN pick 
 line, CONFIRM acts, CANCEL stops a job or sends the app to the background; Exit
 (Status screen) quits.
   Title     the brain slug, BRAIN SLUG along the top edge; CONFIRM connects (the line at
-            the bottom then says connected), CONFIRM again goes on to Status
+            the bottom then says connected), CONFIRM again goes on to Status. LEFT or
+            RIGHT from here also go to Status; the title is not in the screens' cycle
   Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
             refresh", "Link" (AUTO = ESP-NOW then Wi-Fi; ESP-NOW; WI-FI; USB DEBUG = J8 with
             the usbhost firmware) and "Exit" (closes the link and quits the app)
@@ -247,7 +248,13 @@ class BrainSlugApp(app.App):
         if b.pressed(BUTTON_TYPES["RIGHT"]) or b.pressed(BUTTON_TYPES["LEFT"]):
             step = 1 if b.pressed(BUTTON_TYPES["RIGHT"]) else -1
             b.clear()
-            self.screen = (self.screen + step) % len(SCREENS)
+            # Status comes first from the title screen, either way; the others cycle
+            # among themselves (Status, Files, Firmware, Debug) without the title
+            if SCREENS[self.screen] == "Title":
+                self.screen = SCREENS.index("Status")
+            else:
+                n = len(SCREENS) - 1
+                self.screen = 1 + (self.screen - 1 + step) % n
             self.sel = 0
             self.armed = None
             name = SCREENS[self.screen]

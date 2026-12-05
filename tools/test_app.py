@@ -89,6 +89,8 @@ def run_job():
     raise AssertionError("job never ended")
 
 assert appmod.SCREENS[a.screen] == "Title"
+press("LEFT"); assert appmod.SCREENS[a.screen] == "Status", a.screen   # Status first, either way
+a.screen = 0
 press("CONFIRM"); press(); press()                 # Title: connect (after drawing "connecting...")
 assert a.slug.connected, a.message
 press("CONFIRM")                                   # connected: on to Status
@@ -115,7 +117,7 @@ press("RIGHT")                                     # Debug
 assert a.slug.calls > 50 and a.slug.log, a.slug.calls
 press("CANCEL")
 assert getattr(a, "minimised", False)
-press("RIGHT"); press("RIGHT")                     # back round (Title) to Status
+press("RIGHT")                                     # Debug -> Status (the title is not in the cycle)
 assert appmod.SCREENS[a.screen] == "Status"
 press("CONFIRM"); assert a.slug.connected          # Connect
 press("DOWN"); press("CONFIRM")                    # Link: AUTO -> ESP-NOW
