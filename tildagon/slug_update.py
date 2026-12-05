@@ -214,7 +214,7 @@ def main():
                                                     chunk=getattr(link, "chunk", slug_push.CHUNK)):
                 badge_screen.show("Updating TiDAL", where, name, frac=done / max(total, 1),
                                   foot="USB off meanwhile")
-            log("sent %s (%d bytes)%s" % (name, os.stat(SRC + "/" + name)[6],
+            log("sent %s (%d bytes, END %d ms)%s" % (name, os.stat(SRC + "/" + name)[6], slug_push.last_end_ms,
                 " (rejoins %d)" % link.rejoins if hasattr(link, "rejoins") else ""))
         log("files in %d ms%s" % (time.ticks_diff(time.ticks_ms(), t0),
                                   ", %d rejoins" % link.rejoins if hasattr(link, "rejoins") else ""))

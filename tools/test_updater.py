@@ -1,6 +1,9 @@
 # PC test: tildagon/slug_push.py against badge2022/brain_slug/updater.py, with a link
 # that drops replies and repeats datagrams as UDP may.   python3 tools/test_updater.py
 import sys, os, binascii, random, tempfile, types
+import time
+time.ticks_ms = getattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000))
+time.ticks_diff = getattr(time, "ticks_diff", lambda a, b: a - b)
 sys.modules["ubinascii"] = binascii
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path[:0] = [os.path.join(root, "badge2022", "brain_slug"), os.path.join(root, "tildagon")]

@@ -35,6 +35,7 @@ try:
         same = f.read() == data
     print("download in %d ms (%.1f KB/s), same: %s" % (ms, 20000 / ms, same))
     print("ESPNOW ->", link.call("ESPNOW"))
+    print("badge radio restarts %d, stats %s" % (link.r.restarts, link.r.e.stats()))
 finally:
     link.close()
     for n in ("/espnow_test.bin", "/espnow_back.bin"):

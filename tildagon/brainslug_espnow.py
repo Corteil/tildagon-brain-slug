@@ -188,12 +188,8 @@ class Link:
         for wait in waits:
             sent = True
             for i, p in enumerate(parts):
-                try:
-                    if not self.r.e.send(self.mac, packet(REQ, seq, i, len(parts), p), True):
-                        sent = False     # not acknowledged: the TiDAL didn't get it
-                        break
-                except OSError:
-                    sent = False
+                if not self.unicast(packet(REQ, seq, i, len(parts), p)):
+                    sent = False         # not acknowledged: the TiDAL didn't get it
                     break
             if not sent:
                 time.sleep_ms(20)
@@ -202,6 +198,21 @@ class Link:
             if reply is not None:
                 return reply
         return None
+
+    def unicast(self, pkt):
+        """Send to the TiDAL; True if the radio acknowledged it. The radio restarts
+        itself after a receive buffer error (espnow_radio), which empties its peer list:
+        the TiDAL is then added again (seen on the stock badge, 2026-12-05: every send
+        failed after one, until a new Link)."""
+        for _ in range(2):
+            try:
+                return self.r.e.send(self.mac, pkt, True) is not False
+            except OSError:
+                try:
+                    self.r.e.add_peer(self.mac)
+                except OSError:
+                    pass
+        return False
 
     def collect(self, seq, ms):
         got, total = {}, None

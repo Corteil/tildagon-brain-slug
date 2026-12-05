@@ -147,5 +147,8 @@ assert open(tidal_dir + "/lossy.bin", "rb").read() == data2
 LOSS = 0.0
 echoes = ran[n_before:].count("ECHO")
 assert echoes == 30, echoes                # each ECHO ran once, resends answered from the saved reply
+# the badge radio restarts (as after a receive buffer error): its peers are gone
+radios[BADGE].peers.clear()
+assert link.call("PING") == "PONG"
 link.close()
 print("espnow tests pass (%d commands on the TiDAL, %d send fails there)" % (server.count, server.fails))

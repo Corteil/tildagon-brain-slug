@@ -124,3 +124,16 @@ Measured, dev to TiDAL side by side: find 290-370 ms, PING 5.5 ms, upload ~19 KB
 download 13-19 KB/s (2 KB READs), full Brain Slug update (90 KB) 9.5 s, back after RELOAD
 in 7.4 s. Test: `mpremote resume run tildagon/espnow_test.py` (no USB host: dev stays on
 the Pi's USB). PC test: tools/test_espnow.py (fake radio, 10% loss).
+
+Stock badge (64e833), 2026-12-05 night: espnow_test 3/3 clean (PING 5.7 ms, ~15-20 KB/s
+up, 8-18 KB/s down). Full updates from it: 1 of 4 clean; the others stalled (END not
+answered, or the TiDAL not back after RELOAD) and the TiDAL then ignored ESP-NOW from
+both badges for minutes while its radio still counted packets (stats rx rising, peers 0,
+commands 0), then recovered. Each time the next J8 replies came out shifted (a backlog of
+USB commands answered at once): Brain Slug's loop looks stuck, most likely in
+read_frame()'s blocking sys.stdin.read(n) after a cut-short frame from dev over J8 (only
+possible with the TiDAL in dev's J8; a stock badge sends nothing on J8). Next: TiDAL on
+the Pi's USB (REPL) or in the stock badge's J8 to confirm, then give read_frame a deadline.
+Badge side: a receive buffer error restarts the radio and empties its peer list, so
+brainslug_espnow re-adds the TiDAL when a send fails; END now waits up to 60 s and its
+time is logged (0.2-0.3 s normally).

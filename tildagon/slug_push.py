@@ -1,7 +1,7 @@
 # Send a file to the TiDAL's Brain Slug app, over any link with call(line) -> reply
 # (usbhost on dev, brainslug_wifi.Link().call on a stock badge). Runs on a Tildagon
 # or under CPython (tools/test_updater.py).
-import os, hashlib
+import os, time, hashlib
 try:
     import ubinascii as binascii
 except ImportError:
@@ -10,6 +10,24 @@ except ImportError:
 CHUNK = 144          # bytes a DATA line (192 base64 characters): within 240, the TiDAL's
                      # longest frame (its USB input holds ~260 bytes). Measured over J8,
                      # framed: 144 -> 10.4 ms a line, 168 -> 18.9 ms (2026-12-05)
+
+
+END_MS = 60000                       # closing a file on the TiDAL can stall for many seconds
+last_end_ms = 0                      # how long the last END took (for logs)
+
+
+def finish(call, line):
+    """Send END until it is answered (OK, or an ERR that stops it), for up to END_MS.
+    A resent END is answered OK by the TiDAL once the file is in place."""
+    global last_end_ms
+    t0 = time.ticks_ms()
+    reply = None
+    while time.ticks_diff(time.ticks_ms(), t0) < END_MS:
+        reply = call(line)
+        if reply is not None:
+            break
+    last_end_ms = time.ticks_diff(time.ticks_ms(), t0)
+    return reply
 
 
 def ask(call, line, want, tries):
@@ -45,7 +63,7 @@ def push(call, local, remote, log=print, tries=3, chunk=CHUNK):
                 call("ABORT")
                 raise OSError("DATA %s at %d: %s" % (remote, offset, reply))
             offset += len(data)
-    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries * 2)  # closing the file can stall a few s
+    reply = finish(call, "END " + binascii.hexlify(sha.digest()).decode())
     if reply != "OK":
         raise OSError("END %s: %s" % (remote, reply))
     log("sent %s (%d bytes)" % (remote, size))
@@ -91,7 +109,7 @@ def push_steps(call, local, remote, tries=3, chunk=CHUNK):
                 raise OSError("DATA at %d: %s" % (offset, reply))
             offset += len(data)
             yield offset, size
-    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries * 2)  # closing the file can stall a few s
+    reply = finish(call, "END " + binascii.hexlify(sha.digest()).decode())
     if reply != "OK":
         raise OSError("END: %s" % reply)
 
