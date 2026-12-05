@@ -7,13 +7,26 @@ try:
 except ImportError:
     import binascii
 
-CHUNK = 512          # bytes a DATA line; ~700 characters as base64
+CHUNK = 144          # bytes a DATA line: ~200 characters, under the TiDAL's 256-byte USB
+                     # input buffer (longer lines lose their end, 2026-12-05)
+
+
+def ask(call, line, want, tries):
+    """Send line until the reply is want (the TiDAL answers resends safely)."""
+    reply = None
+    for _ in range(tries):
+        reply = call(line)
+        if reply == want:
+            return reply
+        if reply is not None and reply.startswith("ERR"):
+            break                    # a real refusal: sending again won't help
+    return reply
 
 
 def push(call, local, remote, log=print, tries=3):
     """Copy local to remote (a bare name = the Brain Slug app folder); raise on failure."""
     size = os.stat(local)[6]
-    reply = call("PUT %s %d" % (remote, size))
+    reply = ask(call, "PUT %s %d" % (remote, size), "OK", tries)
     if reply != "OK":
         raise OSError("PUT %s: %s" % (remote, reply))
     sha = hashlib.sha256()
@@ -26,15 +39,12 @@ def push(call, local, remote, log=print, tries=3):
             sha.update(data)
             line = "DATA %d %s" % (offset, binascii.b2a_base64(data).decode().strip())
             want = "OK %d" % (offset + len(data))
-            for _ in range(tries):
-                reply = call(line)
-                if reply == want:
-                    break
-            else:
+            reply = ask(call, line, want, tries)
+            if reply != want:
                 call("ABORT")
                 raise OSError("DATA %s at %d: %s" % (remote, offset, reply))
             offset += len(data)
-    reply = call("END " + binascii.hexlify(sha.digest()).decode())
+    reply = ask(call, "END " + binascii.hexlify(sha.digest()).decode(), "OK", tries)
     if reply != "OK":
         raise OSError("END %s: %s" % (remote, reply))
     log("sent %s (%d bytes)" % (remote, size))

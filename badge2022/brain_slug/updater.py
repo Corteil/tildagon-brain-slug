@@ -1,9 +1,10 @@
 # File commands for Brain Slug: a Tildagon can send new files to the TiDAL over either
 # link (USB in J8, or UDP on the TiDAL's Wi-Fi). One command a line, as the others:
 #   PUT <path> <size>      start a file; a bare name goes in the app's own folder
-#   DATA <offset> <b64>    the next bytes; a resend of the last block is answered again
-#                          without writing it twice (UDP may repeat a datagram)
+#   DATA <offset> <b64>    the next bytes (144 a line: USB input holds ~256 characters)
 #   END <sha256 hex>       check size and hash, then replace the old file
+# All of them can be sent again when a reply is lost (UDP may also repeat a datagram):
+# a repeated PUT, the last DATA block again, or END again is answered without redoing it.
 #   ABORT                  drop a file in progress
 # Data goes to <path>.new first, so a broken transfer never leaves half a file.
 import os, hashlib, ubinascii
@@ -30,6 +31,7 @@ class Updater:
         self.target = ""
         self.size = self.done = 0
         self.sha = None
+        self.finished = None     # (path, sha hex) of the last file swapped in
 
     def progress(self):
         name = self.target.rsplit("/", 1)[-1]
@@ -50,7 +52,10 @@ class Updater:
             path = full_path(parts[1])
             if path is None:
                 return "ERR path"
+            if self.f and path == self.target and int(parts[2]) == self.size and self.done == 0:
+                return "OK"                         # a resent PUT
             self.abort()
+            self.finished = None
             self.size = int(parts[2])
             self.f = open(path + ".new", "wb")
             self.target, self.done, self.sha = path, 0, hashlib.sha256()
@@ -72,6 +77,8 @@ class Updater:
             return "OK %d" % self.done
         if op == "END":
             if not self.f:
+                if self.finished and len(parts) == 2 and self.finished == (self.target, parts[1].lower()):
+                    return "OK"                     # a resent END
                 return "ERR no file"
             self.f.close()
             self.f = None
@@ -84,6 +91,7 @@ class Updater:
                 return "ERR sha"
             remove(self.target)
             os.rename(new, self.target)
+            self.finished = (self.target, parts[1].lower())
             return "OK"
         if op == "ABORT":
             self.abort()

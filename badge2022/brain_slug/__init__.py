@@ -23,7 +23,7 @@ HEARD_MS = 5000   # an icon stays bright this long after its link last carried a
 ROTATION = 180    # portrait with the USB-C plug at the bottom (checked on the TiDAL): drips point at it
 PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
-MAX_LINE = 1100   # a DATA line carries 512 bytes as base64 (~700 characters)
+MAX_LINE = 1100   # longest line kept; USB input itself only buffers ~256 characters
 
 
 def handle(parts):
