@@ -12,7 +12,7 @@ For when both badges are on the bench. Everything here is unverified; the API na
 
 1. Plug the 2022 badge into J8. Expect a "host attached" event/notification on the Tildagon and the 2022 badge to power on. If not, check the J8 FUSB302 attach and `VBUS_SW` (`ext_pin[2]` pin 4).
 2. In the REPL, confirm with the existing Python API: `power_event` host-attach callback, `pd.Host().connected()`, and the power module's 5V control (`mp_power.c` `enable5V`). Measure VBUS at J8 (about 5 V).
-3. Expander pins print as `ePin((2, 5))` in the firmware. `USB_SEL` is `ePin((2, 5))`, `VBUS_SW` is `ePin((2, 4))`. Find the Python wrapper in `modules/tildagon/pins.py` and note the working name here.
+3. Expander pins print as `ePin((2, 5))` in the firmware. `USB_SEL` is `ePin((2, 5))`, `VBUS_SW` is `ePin((2, 4))`. Neither is in `modules/tildagon/pins.py`; use `from egpio import ePin; ePin((2, 5))` / `ePin((2, 4))` (both outputs, low at boot: `tildagon_pin.c`).
 
 ## Stage 2: mux polarity
 
@@ -28,8 +28,8 @@ For when both badges are on the bench. Everything here is unverified; the API na
 ## Record results here
 
 - Measured VBUS at J8:
-- Mux polarity:
-- Does J7 serial drop when the mux is high:
+- Mux polarity: low = J7 (device port), high = J8 (host port), as inferred (2026-12-05, badge 64e833).
+- Does J7 serial drop when the mux is high: yes. `egpio.ePin((2, 5)).on()` for 3 s: the badge left the Pi's USB and came back 3.0 s later on `.off()`.
 - Does the 2022 badge enumerate (VID/PID from the 2022 firmware):
 - Anything that behaved differently from the README:
 
@@ -46,3 +46,4 @@ For when both badges are on the bench. Everything here is unverified; the API na
 - `machine.reset()` from the REPL brings the TiDAL back at the launcher on USB (only a soft reset drops it).
 - The launcher (`app_launcher.main`) with setting `uart_menu_app` on (the default) runs the scheduler and apps in a second thread while the main thread runs `term_menu.UartMenu` on the USB serial, which reads stdin all the time: it would race Brain Slug for the commands. With the setting off, the launcher runs the scheduler on the main thread and there is no serial menu.
 - Left on the TiDAL: `/slug_start.py` (starts Brain Slug without the launcher, for tests from the Pi).
+- Launched by the real launcher (`badge2022/slug_launch.py`: Launcher as boot.py runs it, then `launch('brain_slug', 'BrainSlug')` as a button press does), with `uart_menu_app` false in the TiDAL's settings.json (Brian's choice; backup of settings.json in ~/Code/tidal_backup_2026-11-28/): all commands right, 200 ADDs 0 bad, median 6.2 ms, max 8.1 ms (`tools/tidal_bench.py`). The launcher prints `list_user_apps took 0.1s` and `Creating app brain_slug.BrainSlug...` first: the Tildagon demo now skips lines that aren't replies.
