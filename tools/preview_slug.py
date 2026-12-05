@@ -26,15 +26,17 @@ class Gfx:
         for i in range(w * h):
             self.im.putpixel((x + i % w, y + i // w), colour(buf[2 * i] << 8 | buf[2 * i + 1]))
 
-    def text(self, s, x, y):   # PIL's default font stands in for the TiDAL's 8x8 font
-        self.d.text((x, y - 1), s, fill=(0, 255, 0))
+    def text(self, font, s, x, y, fg=art.GREEN, bg=art.BLACK):
+        # PIL's default font stands in for the TiDAL's 8x8 font
+        self.d.rectangle((x, y, x + 8 * len(s) - 1, y + 7), fill=colour(bg))
+        self.d.text((x, y - 2), s, fill=colour(fg))
 
 
 g = Gfx()
 if art.draw_image(g, os.path.join(here, "slug.bin")) is None:
     art.draw_slug(g)
-art.draw_icons(g, True, True, True, False)
-for y, t in ((4, "BrainSlug"), (14, "-4DB1"), (24, "brainslug")):
-    g.text(t, 28, y)
-g.text("USB 128 WIFI 42", 0, 36)
+art.draw_icons(g, None, True, True, True, False)
+g.text(None, "BrainSlug-4DB1", 0, 16)
+g.text(None, "pw brainslug", 0, 26)
+g.text(None, "USB 128 WIFI 42", 0, 36)
 g.im.resize((art.W * 3, art.H * 3), Image.NEAREST).save(sys.argv[1] if len(sys.argv) > 1 else "slug.png")

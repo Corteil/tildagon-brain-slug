@@ -132,11 +132,18 @@ def link_colour(up, heard):
     return GREEN if heard else (WAIT if up else OFF)
 
 
-def draw_icons(g, usb_up, usb_heard, wifi_up, wifi_heard):
-    g.fill_rect(0, 0, 27, 34, BLACK)
-    g.fill_rect(W - 35, 0, 35, 34, BLACK)
-    usb_icon(g, 0, 2, link_colour(usb_up, usb_heard))
-    wifi_icon(g, W - 35, 2, link_colour(wifi_up, wifi_heard))
+BOX_W, BOX_H = 40, 12      # both status boxes the same size
+
+
+def status_box(g, font, x, label, c):
+    """A filled box in the link's colour with the label cut out of it in black."""
+    g.fill_rect(x, 0, BOX_W, BOX_H, c)
+    g.text(font, label, x + (BOX_W - 8 * len(label)) // 2, (BOX_H - 8) // 2, BLACK, c)
+
+
+def draw_icons(g, font, usb_up, usb_heard, wifi_up, wifi_heard):
+    status_box(g, font, 0, "USB", link_colour(usb_up, usb_heard))
+    status_box(g, font, W - BOX_W, "WIFI", link_colour(wifi_up, wifi_heard))
 
 
 def draw_image(g, path, rows=16):

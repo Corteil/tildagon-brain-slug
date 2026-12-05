@@ -133,13 +133,13 @@ class BrainSlug(TextApp):
 
     def draw_icons(self):
         self.shown = self.icon_state()
-        art.draw_icons(display, *self.shown)
+        art.draw_icons(display, SMALL, *self.shown)
 
     def draw(self):
-        """Icons in the top corners, the network between them, counts above the picture."""
+        """Status boxes in the top corners, then the network, counts above the picture."""
         self.draw_icons()
-        for y, text in ((4, "BrainSlug"), (14, self.ssid[9:]), (24, PASSWORD)):
-            display.text(SMALL, "%-9s" % text, 28, y, art.GREEN, BLACK)
+        display.text(SMALL, "%-16s" % self.ssid, 0, 16, art.GREEN, BLACK)
+        display.text(SMALL, "%-16s" % ("pw " + PASSWORD), 0, 26, art.GREEN, BLACK)
         counts = "USB %d WIFI %d" % (self.count - self.udp, self.udp)
         display.text(SMALL, "%-16s" % counts[:16], 0, 36, art.GREEN, BLACK)
 
