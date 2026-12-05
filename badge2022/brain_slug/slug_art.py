@@ -135,10 +135,16 @@ def link_colour(up, heard):
 BOX_W, BOX_H = 48, 12      # both status boxes the same size (5 letters + margin)
 
 
+def text_x(left, width, text):
+    """x that centres text in [left, left + width): the 8x8 font's glyphs use columns 0-6
+    of their cell (column 7 is the gap), so centre the 8n - 1 lit columns, not 8n."""
+    return left + (width - (8 * len(text) - 1)) // 2
+
+
 def status_box(g, font, x, label, c):
     """A filled box in the link's colour with the label cut out of it in black."""
     g.fill_rect(x, 0, BOX_W, BOX_H, c)
-    g.text(font, label, x + (BOX_W - 8 * len(label)) // 2, (BOX_H - 8) // 2, BLACK, c)
+    g.text(font, label, text_x(x, BOX_W, label), (BOX_H - 8) // 2, BLACK, c)
 
 
 def draw_icons(g, font, esp_up, esp_heard, wifi_up, wifi_heard):

@@ -291,7 +291,7 @@ class BrainSlug(TextApp):
         counts and last command, or the pairing prompt."""
         self.draw_icons()
         tag = self.ssid[-4:]
-        display.text(SMALL, tag, (art.W - 8 * len(tag)) // 2, 2, art.GREEN, BLACK)
+        display.text(SMALL, tag, art.text_x(0, art.W, tag), 2, art.GREEN, BLACK)   # centred on the screen
         asking = self.pairing.prompt() if self.pairing else None
         self.prompt_shown = asking
         if asking:
