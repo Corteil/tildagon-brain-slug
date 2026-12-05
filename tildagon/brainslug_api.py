@@ -1,5 +1,6 @@
 # Brain Slug badge library: one object for talking to a TiDAL running Brain Slug, over
-# USB in J8 (usbhost firmware) or the TiDAL's Wi-Fi (stock firmware). Used by the
+# USB in J8 (usbhost firmware), ESP-NOW (TiDAL with the rebuilt firmware) or the
+# TiDAL's Wi-Fi. Used by the
 # Brain Slug badge app; other apps can use it the same way.
 #
 #   slug = Slug()                    # USB if usbhost is there, else Wi-Fi
@@ -25,10 +26,11 @@ LOG_LINES = 40
 
 class Slug:
     def __init__(self, prefer="auto"):
-        """prefer: "auto" (USB if this firmware has usbhost, else Wi-Fi), "usb" or "wifi"."""
+        """prefer: "auto" (USB if this firmware has usbhost, else ESP-NOW, else Wi-Fi),
+        "usb", "espnow" or "wifi"."""
         self.prefer = prefer
         self.link = None
-        self.kind = None             # "usb" | "wifi"
+        self.kind = None             # "usb" | "espnow" | "wifi"
         self.log = []                # (ticks, line, reply, ms)
         self.calls = self.errors = 0
         self.last_ms = None
@@ -38,27 +40,12 @@ class Slug:
 
     def connect(self):
         self.close()
-        want_usb = self.prefer == "usb"
-        if self.prefer == "auto":
-            try:
-                import usbhost  # noqa: F401
-                want_usb = True
-            except ImportError:
-                want_usb = False
-        if want_usb:
-            try:
-                from .slug_update import UsbLink
-            except ImportError:
-                from slug_update import UsbLink
-            self.link = UsbLink(use_watchdog=False)
-            self.kind = "usb"
-        else:
-            try:
-                from . import brainslug_wifi
-            except ImportError:
-                import brainslug_wifi
-            self.link = brainslug_wifi.Link()
-            self.kind = "wifi"
+        try:
+            from .slug_update import open_link
+        except ImportError:
+            from slug_update import open_link
+        self.link = open_link(self.prefer, use_watchdog=False)
+        self.kind = self.link.kind
         self.limits = self.info()
         return self.kind
 
@@ -83,10 +70,7 @@ class Slug:
         if not self.link:
             raise OSError("not connected")
         t0 = time.ticks_ms()
-        if self.kind == "usb":
-            reply = self.link.call(line, timeout_ms)
-        else:
-            reply = self.link.call(line)
+        reply = self.link.call(line, timeout_ms)
         ms = time.ticks_diff(time.ticks_ms(), t0)
         self.calls += 1
         self.last_ms = ms
@@ -113,6 +97,10 @@ class Slug:
         if r.startswith("OK running"):
             p = r.split()
             out["running"], out["spare"] = p[2], p[4]
+        if self.kind == "espnow":
+            r = self.call("ESPNOW") or ""
+            if r.startswith("OK channel"):
+                out["channel"] = int(r.split()[2])
         r = self.call("WIFI") or ""
         if r.startswith("OK active"):
             p = r.split()
@@ -139,7 +127,8 @@ class Slug:
         return slug_push.push_steps(self.call, local, remote, chunk=self.chunk)
 
     def download(self, remote, local):
-        return slug_push.pull_steps(self.call, remote, local)
+        return slug_push.pull_steps(self.call, remote, local,
+                                    block=getattr(self.link, "read_block", 768))
 
     def firmware(self, local, dry=True):
         return slug_push.firmware_steps(self.call, local, dry=dry, chunk=self.chunk)

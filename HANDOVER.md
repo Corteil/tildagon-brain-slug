@@ -95,3 +95,32 @@ Empty J8 on 64e833:
   - After that `Link()` (and `update_tidal.sh` on a stock badge) picks the paired TiDAL and says HELLO with the key each time it joins. Hold the joystick 3 s to forget all badges.
   - Wi-Fi password stays `brainslug` for now.
   - PC tests: `tools/test_pairing.py`, `tools/test_updater.py`.
+
+
+## ESP-NOW (2026-12-05)
+
+Needs the rebuilt TiDAL firmware (~/Code/tidal-firmware branch espnow; on the TiDAL
+since 2026-12-05, old firmware still in ota_0). Brain Slug rev 13 answers ESP-NOW on its
+access point's channel (setting `brain_slug_channel`, default 1); badge side
+`tildagon/brainslug_espnow.py` (radio opened with espnow-bridge's radio.py, copied as
+`espnow_radio.py`). Packets `BS kind seq part parts data`: "?" find (broadcast) / "!"
+here, "Q" command / "R" reply, split into 244-byte parts; resends keep their seq and get
+the TiDAL's saved reply (never run twice). `open_link()` in slug_update.py: auto = USB,
+then ESP-NOW, then Wi-Fi; `/slug_link.txt` on the badge forces one (`espnow` may take
+the badge off its Wi-Fi network to hunt channels).
+
+Found on the way:
+- The IDF 4 backport has RSSI off, so `recvinto()` writes the sender into the first
+  buffer, but `espnow.irecv()` passes `[None, ...]`: every irecv() failed. Brain Slug
+  passes its own `[bytearray(6), bytearray(250)]`. (Fix in the firmware's espnow.py later.)
+- The TiDAL hardly hears 1 Mbit/s (11b): 1 broadcast in 100. The badge sends at 6 Mbit/s
+  (rate 0x0B) and the TiDAL replies at 6 Mbit/s: all heard.
+- Reads only of packets the radio has counted (stats()[3]), as radio.py does: no more
+  "buffer error" restarts.
+- dev cannot use USB host and the radio at the same time (J8 stops answering until a reset).
+- After dev resets, the Pi's USB link to it sometimes jams: `sudo usbreset 16d0:120e` clears it.
+
+Measured, dev to TiDAL side by side: find 290-370 ms, PING 5.5 ms, upload ~19 KB/s,
+download 13-19 KB/s (2 KB READs), full Brain Slug update (90 KB) 9.5 s, back after RELOAD
+in 7.4 s. Test: `mpremote resume run tildagon/espnow_test.py` (no USB host: dev stays on
+the Pi's USB). PC test: tools/test_espnow.py (fake radio, 10% loss).

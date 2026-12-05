@@ -6,7 +6,7 @@
 import os, sys, time
 # mpremote "resume" skips the soft reset, so an older copy of a helper may still be
 # loaded from an earlier run: drop them so the files just copied are the ones used.
-for _name in ("slug_push", "brainslug_wifi"):
+for _name in ("slug_push", "brainslug_wifi", "brainslug_espnow", "espnow_radio"):
     sys.modules.pop(_name, None)
 try:
     from . import slug_push          # inside the Brain Slug badge app
@@ -59,7 +59,49 @@ def log(msg):
         f.write("%d %s\n" % (time.ticks_ms(), msg))
 
 
+def open_link(prefer="auto", use_watchdog=True):
+    """The first link that works: prefer "auto" (USB, then ESP-NOW, then Wi-Fi), or
+    "usb", "espnow" or "wifi". Every link has .kind and call(line, timeout_ms)."""
+    order = ("usb", "espnow", "wifi") if prefer == "auto" else (prefer,)
+    errors = []
+    for kind in order:
+        try:
+            if kind == "usb":
+                import usbhost  # noqa: F401  (only in the usbhost firmware)
+                return UsbLink(use_watchdog)
+            if kind == "espnow":
+                try:
+                    from . import brainslug_espnow
+                except ImportError:
+                    import brainslug_espnow
+                # asked for by name: may leave a Wi-Fi network to find the TiDAL's channel
+                return brainslug_espnow.Link(leave_wifi=prefer == "espnow")
+            if kind == "wifi":
+                try:
+                    from . import brainslug_wifi
+                except ImportError:
+                    import brainslug_wifi
+                link = brainslug_wifi.Link()
+                link.call = (lambda call: lambda line, timeout_ms=0: call(line))(link.call)
+                link.kind = "wifi"
+                return link
+        except (ImportError, OSError) as e:
+            errors.append("%s: %s" % (kind, e))
+    raise OSError("; ".join(errors) or "no link")
+
+
+def preferred():
+    """/slug_link.txt on the badge can say usb, espnow or wifi (default auto)."""
+    try:
+        with open("/slug_link.txt") as f:
+            return f.read().strip() or "auto"
+    except OSError:
+        return "auto"
+
+
 class UsbLink:
+    kind = "usb"
+
     def __init__(self, use_watchdog=True):
         """use_watchdog: for scripts run from the Pi (see WDT_MS); the app says False,
         as the badge's own system is running and a watchdog can't be stopped."""
@@ -161,19 +203,13 @@ def main():
     link = None
     ok = False
     try:
-        try:
-            link = UsbLink()
-            log("USB link")
-        except ImportError:
-            import brainslug_wifi
-            link = brainslug_wifi.Link()
-            link.call = (lambda call: lambda line, timeout_ms=0: call(line))(link.call)
-            log("Wi-Fi link " + link.ssid)
+        link = open_link(preferred())
+        log("%s link%s" % (link.kind, " " + link.ssid if hasattr(link, "ssid") else ""))
         log("PING -> %s" % link.call("PING"))
         t0 = time.ticks_ms()
         names = sorted(os.listdir(SRC))
         for i, name in enumerate(names):
-            where = "%s %d/%d" % ("USB" if isinstance(link, UsbLink) else "Wi-Fi", i + 1, len(names))
+            where = "%s %d/%d" % ({"usb": "USB", "espnow": "ESP-NOW"}.get(link.kind, "Wi-Fi"), i + 1, len(names))
             for done, total in slug_push.push_steps(link.call, SRC + "/" + name, name,
                                                     chunk=getattr(link, "chunk", slug_push.CHUNK)):
                 badge_screen.show("Updating TiDAL", where, name, frac=done / max(total, 1),

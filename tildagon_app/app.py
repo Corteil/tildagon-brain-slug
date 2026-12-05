@@ -11,7 +11,8 @@ CANCEL stops a job or sends the app to the background; Exit (Status screen) quit
   Debug     the last commands with reply and time; CONFIRM sends PING
 
 The link is USB in J8 when this firmware has usbhost (the badge then leaves the
-computer's USB while connected), else the TiDAL's Wi-Fi (BrainSlug-XXXX).
+computer's USB while connected), else ESP-NOW (a TiDAL with the rebuilt firmware),
+else the TiDAL's Wi-Fi (BrainSlug-XXXX).
 
 License: MIT
 """
@@ -270,6 +271,8 @@ class BrainSlugApp(app.App):
             rows.append("frame %s  espnow %s" % (s.get("frame", "-"), "yes" if s.get("espnow") else "no"))
             rows.append("firmware %s (spare %s)" % (s.get("running", "?"), s.get("spare", "?")))
             rows.append("Wi-Fi %s, %s joined" % ("up" if s.get("ap") else "down", s.get("stations", 0)))
+            if s.get("channel"):
+                rows.append("ESP-NOW channel %d" % s["channel"])
         for i, row in enumerate(rows):
             self.text(ctx, row, -92, -54 + 16 * i, TEXT, 13, "l")
         for i, label in enumerate(("Refresh" if self.slug.connected else "Connect", "Exit")):

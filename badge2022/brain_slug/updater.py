@@ -13,7 +13,7 @@
 import os, hashlib, ubinascii
 
 APP_DIR = "/apps/brain_slug"
-MAX_READ = 768           # bytes per READ reply (~1 KB of base64)
+MAX_READ = 2048          # bytes per READ reply (USB, ESP-NOW); Wi-Fi asks for 768 (one UDP packet)
 
 
 def full_path(name):

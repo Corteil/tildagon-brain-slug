@@ -23,6 +23,8 @@ mp fs cp -f tildagon/slug_push.py :/slug_push.py >/dev/null
 mp fs cp -f tildagon/badge_screen.py :/badge_screen.py >/dev/null
 mp fs cp -f tildagon/slug_update.py :/slug_update.py >/dev/null
 mp fs cp -f tildagon/brainslug_wifi.py :/brainslug_wifi.py >/dev/null   # stock badges: Wi-Fi link
+mp fs cp -f tildagon/brainslug_espnow.py :/brainslug_espnow.py >/dev/null   # and ESP-NOW
+mp fs cp -f tildagon/espnow_radio.py :/espnow_radio.py >/dev/null
 echo "running on the badge..."
 # Follow the run to its end: on a stock badge USB stays up, and reading the log while
 # it runs would interrupt it. On dev USB drops at once (host mode), so this returns

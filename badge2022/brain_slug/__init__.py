@@ -18,6 +18,7 @@ from . import slug_art as art
 from .updater import Updater
 from .pairing import Pairing
 from .firmware import Firmware
+from .espnow_link import EspNowServer
 try:
     import vga2_8x8 as SMALL
 except ImportError:
@@ -80,6 +81,8 @@ class BrainSlug(TextApp):
         self.udp = 0
         self.usb_at = None       # ticks of the last command on each link
         self.udp_at = None
+        self.esp = None          # EspNowServer, when the firmware has ESP-NOW
+        self.esp_at = None
         self.shown = None        # icon state on screen, to redraw only on a change
         self.updater = Updater()
         self.firmware = Firmware()
@@ -104,7 +107,10 @@ class BrainSlug(TextApp):
         # restarts the access point at full power (seen after a RELOAD, 2026-12-05).
         power = settings.get("wifi_tx_power", 20)
         tidal_helpers.esp_wifi_set_max_tx_power(power)
-        self.ap.config(essid=self.ssid, password=PASSWORD, authmode=network.AUTH_WPA2_PSK)
+        # The channel is ESP-NOW's too: a badge on another network can only reach us
+        # if this matches that network's channel (setting brain_slug_channel).
+        self.ap.config(essid=self.ssid, password=PASSWORD, authmode=network.AUTH_WPA2_PSK,
+                       channel=settings.get("brain_slug_channel", 1))
         time.sleep_ms(100)
         tidal_helpers.esp_wifi_set_max_tx_power(power)
         self.open_socket()
@@ -127,6 +133,11 @@ class BrainSlug(TextApp):
         was = sched.sleep_enabled
         sched.sleep_enabled = False  # not set_sleep_enabled(): it prints on our serial line
         self.start_ap()
+        if BIG_INPUT:
+            try:
+                self.esp = EspNowServer(self.ssid[-4:])
+            except Exception as e:
+                self.note = "ESPNOW %s" % e
         turned_from = self.get_rotation()
         self.set_rotation(ROTATION, redraw=False)
         display.fill(BLACK)
@@ -158,6 +169,9 @@ class BrainSlug(TextApp):
                 self.firmware.part = None  # a half-sent firmware is just dropped
             if self.after:
                 time.sleep_ms(300)   # let the OK out first
+            if self.esp:
+                self.esp.close()
+                self.esp = None
             self.stop_ap(keep_network=self.after == "reload")
             self.set_rotation(turned_from, redraw=False)
         if self.after == "reset":
@@ -220,7 +234,14 @@ class BrainSlug(TextApp):
             elif addr is not None and self.pairing and parts[0] != "PING" and not self.pairing.allowed(addr):
                 reply = "ERR not paired"
             elif parts[0] == "LIMITS":
-                reply = "OK frame %d espnow %d" % (MAX_FRAME, BIG_INPUT)
+                reply = "OK frame %d espnow %d" % (MAX_FRAME, self.esp is not None)
+            elif parts[0] == "ESPNOW":
+                if not self.esp:
+                    reply = "ERR no espnow"
+                else:
+                    reply = "OK channel %d peers %d commands %d fails %d errors %d rate %s stats %s" % (
+                        self.esp.channel(), len(self.esp.peers), self.esp.count, self.esp.fails, self.esp.errors, self.esp.rate.replace(" ", "_"),
+                        ",".join(str(x) for x in self.esp.e.stats()))
             elif parts[0] == "FW":
                 reply = self.firmware.handle(parts)
             elif parts[0] == "WIFI":
@@ -256,8 +277,10 @@ class BrainSlug(TextApp):
             return 0
 
     def icon_state(self):
+        # The second box is the radio: Wi-Fi and ESP-NOW
         return (self.usb_at is not None, self.recent(self.usb_at),
-                self.sock is not None, self.recent(self.udp_at) or self.stations() > 0)
+                self.sock is not None or self.esp is not None,
+                self.recent(self.udp_at) or self.recent(self.esp_at) or self.stations() > 0)
 
     def draw_icons(self):
         self.shown = self.icon_state()
@@ -280,7 +303,8 @@ class BrainSlug(TextApp):
             display.text(SMALL, "%-16s" % self.last[:16], 0, 32, art.GREEN, BLACK)
             self.note = ""
             return
-        counts = "USB %d WIFI %d" % (self.count - self.udp, self.udp)
+        esp = self.esp.count if self.esp else 0
+        counts = "U%d W%d E%d" % (self.count - self.udp - esp, self.udp, esp)
         display.text(SMALL, "%-16s" % counts[:16], 0, 20, art.GREEN, BLACK)
         display.text(SMALL, "%-16s" % self.last[:16], 0, 32, art.GREEN, BLACK)
 
@@ -325,6 +349,9 @@ class BrainSlug(TextApp):
                 pass
             self.udp += 1
             self.udp_at = time.ticks_ms()
+            got = True
+        if self.esp and self.esp.poll(self.command):
+            self.esp_at = time.ticks_ms()
             got = True
         return got
 
