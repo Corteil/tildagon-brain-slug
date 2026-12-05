@@ -10,6 +10,38 @@ for _name in ("slug_push", "brainslug_wifi"):
     sys.modules.pop(_name, None)
 import slug_push
 
+# Watchdog for runs that use the USB host link: while it runs dev is off the Pi's USB,
+# and a hang there needed the reset button (2026-12-05). Started when the link opens,
+# fed while it works; an ESP32 watchdog can't be stopped, so end_run() restarts the
+# badge on purpose once the log is written. Either way dev comes back on USB.
+WDT_MS = 30000
+_wdt = None
+
+
+def watchdog():
+    global _wdt
+    if _wdt is None:
+        try:
+            import machine
+            _wdt = machine.WDT(timeout=WDT_MS)
+        except Exception:
+            _wdt = False         # no watchdog on this build: carry on without
+    feed()
+
+
+def feed():
+    if _wdt:
+        _wdt.feed()
+
+
+def end_run():
+    """Call last, after the log is written: restart if the watchdog was started."""
+    if _wdt:
+        import machine
+        time.sleep_ms(200)
+        machine.reset()
+
+
 SRC = "/slug_files"    # not /slug_update: that folder would shadow this module
 LOG = "/slug_update.log"
 REPLIES = ("PONG", "OK", "ERR")
@@ -24,9 +56,11 @@ class UsbLink:
     def __init__(self):
         import usbhost
         self.u = usbhost
+        watchdog()
         usbhost.start()
         end = time.ticks_add(time.ticks_ms(), 8000)
         while not usbhost.connected() and time.ticks_diff(end, time.ticks_ms()) > 0:
+            feed()
             time.sleep_ms(100)
         if not usbhost.connected():
             raise OSError("no TiDAL in J8")
@@ -55,6 +89,7 @@ class UsbLink:
     def _probe(self):
         end = time.ticks_add(time.ticks_ms(), 1000)
         while time.ticks_diff(end, time.ticks_ms()) > 0:
+            feed()
             self.buf += self.u.read(64, 20)
             while b"\n" in self.buf:
                 got, self.buf = self.buf.split(b"\n", 1)
@@ -73,6 +108,7 @@ class UsbLink:
             self.u.write((line + "\n").encode())
         end = time.ticks_add(time.ticks_ms(), timeout_ms)
         while time.ticks_diff(end, time.ticks_ms()) > 0:
+            feed()
             self.buf += self.u.read(64, 20)
             while b"\n" in self.buf:
                 got, self.buf = self.buf.split(b"\n", 1)
@@ -143,6 +179,7 @@ def main():
         if link:
             link.close()
         log("done")
+        end_run()
 
 
 if __name__ == "__main__":

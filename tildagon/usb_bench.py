@@ -5,7 +5,7 @@ import time, ubinascii
 import sys
 for _name in ("slug_update", "slug_push"):
     sys.modules.pop(_name, None)   # resume keeps old copies loaded
-from slug_update import UsbLink
+from slug_update import UsbLink, end_run, feed
 
 with open("/usb_bench.log", "w") as out:
     link = None
@@ -43,3 +43,5 @@ with open("/usb_bench.log", "w") as out:
         if link:
             link.close()
         out.write("done\n")
+
+end_run()   # after the log is closed: restart if the watchdog ran

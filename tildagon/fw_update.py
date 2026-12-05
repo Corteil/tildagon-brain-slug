@@ -9,7 +9,7 @@
 import sys, time
 for _name in ("slug_update", "slug_push"):
     sys.modules.pop(_name, None)   # resume keeps old copies loaded
-from slug_update import UsbLink
+from slug_update import UsbLink, end_run, feed
 import slug_push
 
 LOG = "/fw_update.log"
@@ -50,3 +50,4 @@ finally:
     if link:
         link.close()
     log("done")
+end_run()
