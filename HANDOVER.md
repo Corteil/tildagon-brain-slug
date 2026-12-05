@@ -76,3 +76,11 @@ Empty J8 on 64e833:
 - start(): tud_disconnect, tusb_teardown (frees TinyUSB's interrupt), usb_phy_deinit, mux high, usb_host_install, CDC-ACM driver; a task opens the first serial device (any VID/PID), sets DTR+RTS, reopens after an unplug. stop(): close, uninstall both, free devices, mux low, usb_phy_init, mp_usbd_init (REPL back).
 - Build gotchas: a new built-in name (`device`) clashes with the old frozen_content.c / frozen_mpy in a --no-merge rebuild: delete both from build-tildagon/. ESP-IDF 5: include freertos/idf_additions.h for xTaskCreatePinnedToCore. CDC-ACM 2.4.1 has no device-descriptor getter: VID/PID come from new_dev_cb + usb_host_get_device_descriptor.
 - Tests to run on dev: `tildagon/usb_startstop.py` (nothing in J8, 3 start/stop rounds, log /usb_startstop.log), then `tildagon/usb_demo.py` with the TiDAL in J8 (log /usb_demo.log).
+
+## usbhost on dev: PROOF OF CONCEPT WORKS (2026-12-05)
+
+- Flashed dev with the usbhost build (bootloader entered through dev's own port first: `flash.sh` without a port takes the first badge it finds). App, partition table, OTA data, bootloader all hash-verified; files on dev kept.
+- `tildagon/usb_startstop.py`, J8 empty: 3 rounds, `active True` each time, USB REPL back after every `stop()`. (The Pi kernel warnings seen then were the Pi's brcmfmac Wi-Fi driver, unrelated.)
+- `tildagon/usb_demo.py`, TiDAL (Brain Slug rev 6) in dev's J8: opened 0.4 s after start(), device (5840, 4372) = 16d0:1114. PING/ADD/ADD x 1/TICKS/BOGUS right; 100 ADDs 0 bad, median 4.3 / 4.1 / 13.0 ms over three runs (max 7.6 / 7.7 / 13.8). Host stopped and the REPL came back each time.
+- The first bytes written after opening are lost (first PING never answered, 2 of 2 runs). The demo now writes a bare newline after connecting and drops any reply: all five commands right after that.
+- To look at: why one run's median was 13 ms (TiDAL loop or its Wi-Fi?); a single ~1.2 s call (`ADD x 1`) in run 1 only; the first-bytes loss (DTR timing on the TiDAL side?).

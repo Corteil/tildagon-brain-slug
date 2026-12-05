@@ -44,7 +44,12 @@ try:
         time.sleep_ms(100)
     log("connected %s device %s" % (usbhost.connected(), usbhost.device()))
     if usbhost.connected():
+        # The first bytes after opening are lost or land on a stray partial line
+        # (2026-12-05: the first PING never got a reply). A bare newline ends any
+        # partial line; drop whatever comes back.
         time.sleep_ms(300)
+        usbhost.write(b"\n")
+        time.sleep_ms(100)
         log("junk %r" % usbhost.read(512, 50))
         for cmd in ("PING", "ADD 2 3", "ADD x 1", "TICKS", "BOGUS"):
             log("%s -> %s" % (cmd, call(cmd)))
