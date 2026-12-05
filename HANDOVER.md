@@ -48,7 +48,7 @@ For when both badges are on the bench. Everything here is unverified; the API na
 - Left on the TiDAL: `/slug_start.py` (starts Brain Slug without the launcher, for tests from the Pi).
 - Launched by the real launcher (`badge2022/slug_launch.py`: Launcher as boot.py runs it, then `launch('brain_slug', 'BrainSlug')` as a button press does), with `uart_menu_app` false in the TiDAL's settings.json (Brian's choice; backup of settings.json in ~/Code/tidal_backup_2026-11-28/): all commands right, 200 ADDs 0 bad, median 6.2 ms, max 8.1 ms (`tools/tidal_bench.py`). The launcher prints `list_user_apps took 0.1s` and `Creating app brain_slug.BrainSlug...` first: the Tildagon demo now skips lines that aren't replies.
 
-## J8 attach, 2026-12-05
+## J8 attach, 2026-12-05 (badges: dev = 7c4fad, custom firmware + keyboard hexpansion; stock = 64e833, stock firmware)
 
 **Correction: the readings below were taken on 64e833, but the TiDAL was probably plugged into the other badge (7c4fad). They only show an empty J8. Redo the TiDAL test.**
 
