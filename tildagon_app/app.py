@@ -1,6 +1,7 @@
 """Brain Slug: use a 2022 TiDAL badge as a second processor for the Tildagon.
 
-A title screen, then four screens; LEFT/RIGHT switch between them, UP/DOWN pick a
+A title screen, then four screens (in the order Status, Files, Firmware, Debug, then
+the title again); LEFT/RIGHT switch between them, UP/DOWN pick a
 line, CONFIRM acts, CANCEL stops a job or sends the app to the background; Exit
 (Status screen) quits.
   Title     the brain slug, BRAIN SLUG along the top edge; CONFIRM connects (the line at
@@ -29,7 +30,7 @@ from .brainslug_api import Slug
 
 SD = "/sdcard/brainslug"
 FW_DIR = SD + "/firmware"
-SCREENS = ("Title", "Status", "Files", "Firmware", "Debug")
+SCREENS = ("Status", "Files", "Firmware", "Debug", "Title")   # Status first; opens on Title
 HERE = __file__.rsplit("/", 1)[0]
 TITLE_IMAGE = HERE + "/slug_title.jpg"       # tools/make_title_image.py
 TITLE_SIZE = 150
@@ -75,7 +76,7 @@ class BrainSlugApp(app.App):
         super().__init__()
         self.buttons = Buttons(self)
         self.slug = Slug()
-        self.screen = 0
+        self.screen = SCREENS.index("Title")
         self.sel = 0
         self.status = {}
         self.message, self.message_rgb = "CONFIRM: connect", MUTED
