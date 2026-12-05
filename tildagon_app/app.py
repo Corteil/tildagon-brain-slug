@@ -23,7 +23,6 @@ License: MIT
 import os, time, math
 import app
 
-from app_components.tokens import clear_background
 from events.input import Buttons, BUTTON_TYPES
 
 from .brainslug_api import Slug
@@ -55,6 +54,13 @@ def fit(s, y, size, x=0, align="c"):
     width = 2 * half if align == "c" else half - x
     room = int(width / (size * 0.55))
     return s if len(s) <= room else s[:max(room - 2, 1)] + ".."
+
+
+def clear_background(ctx):
+    """Pure black on every screen, as the title picture's background (a JPEG has no
+    see-through parts; the firmware's own clear_background() uses the front board's
+    theme colour)."""
+    ctx.rgb(0, 0, 0).rectangle(-120, -120, 240, 240).fill()
 
 
 def sd_files(folder):
