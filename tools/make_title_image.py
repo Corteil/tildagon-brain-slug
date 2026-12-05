@@ -1,6 +1,7 @@
 # The Brain Slug badge app's title picture: a square around the slug in Brian's
 # picture (art/brain_slug_source.jpg), background made pure black (only the green glow
-# kept) so it sits on the round black screen without a visible square.
+# kept) so it sits on the round black screen without a visible square, then all in
+# the app's green.
 #   python3 tools/make_title_image.py [size]   -> tildagon_app/slug_title.jpg
 import sys
 from PIL import Image
@@ -21,6 +22,14 @@ for y in range(im.height):
         elif glow < 60:                  # soft edge
             k = (glow - 25) / 35
             px[x, y] = (int(r * k), int(g * k), int(b * k))
+# All one green (the app's GREEN, 0.2 0.95 0.4): each pixel keeps its brightness, the
+# brightest becomes full GREEN (the picture's lines glow nearly white in the middle)
+GREEN = (51, 242, 102)
+peak = max(max(px[x, y]) for y in range(im.height) for x in range(im.width)) or 1
+for y in range(im.height):
+    for x in range(im.width):
+        v = max(px[x, y]) / peak
+        px[x, y] = tuple(int(c * v) for c in GREEN)
 im = im.resize((size, size), Image.LANCZOS)
 im.save("tildagon_app/slug_title.jpg", quality=90)
 print("tildagon_app/slug_title.jpg", im.size)
