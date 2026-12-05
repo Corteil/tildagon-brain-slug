@@ -1,6 +1,9 @@
 # Send the commands in /usb_ask.txt (one a line) to the TiDAL over usbhost; replies go
 # to /usb_ask.log. For dev (usbhost firmware) with the TiDAL in J8.
 import time
+import sys
+for _name in ("slug_update", "slug_push"):
+    sys.modules.pop(_name, None)   # resume keeps old copies loaded
 from slug_update import UsbLink
 
 with open("/usb_ask.log", "w") as out:

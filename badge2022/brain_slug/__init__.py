@@ -28,7 +28,11 @@ ROTATION = 180    # portrait with the USB-C plug at the bottom (checked on the T
 PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
 HOLD_CLEAR_MS = 3000   # joystick held this long forgets every paired badge
-MAX_LINE = 1100   # longest line kept; USB input itself only buffers ~256 characters
+MAX_LINE = 1100   # longest plain line kept; USB input itself only buffers ~256 characters
+MAX_FRAME = 240   # longest framed command ("~<n>" line, then n characters). Must fit
+                  # the ~260-byte USB input buffer: sys.stdin.read() sleeps a tick when
+                  # it runs dry and more than that arriving meanwhile is dropped
+                  # (2026-12-05: 1000-character frames lost bytes)
 
 
 def handle(parts):
@@ -264,6 +268,20 @@ class BrainSlug(TextApp):
         display.text(SMALL, "%-16s" % counts[:16], 0, 20, art.GREEN, BLACK)
         display.text(SMALL, "%-16s" % self.last[:16], 0, 32, art.GREEN, BLACK)
 
+    def read_frame(self, header):
+        """A framed command: the "~<n>" line is followed by exactly n characters, read
+        in one call. Reading a character at a time in Python costs ~0.35 ms each
+        (2026-12-05); sys.stdin.read(n) loops in C: a 240-character command takes
+        ~8 ms instead of ~86. It blocks until all n arrive, so senders write header
+        and command together, and n is capped at MAX_FRAME so they always fit."""
+        try:
+            n = int(header[1:])
+        except ValueError:
+            return "ERR frame"
+        if not 0 < n <= MAX_FRAME:
+            return "ERR frame"
+        return sys.stdin.read(n).strip()
+
     def tick(self):
         """Read what has arrived; answer each whole line. True if anything was answered."""
         got = False
@@ -271,9 +289,11 @@ class BrainSlug(TextApp):
             ch = sys.stdin.read(1)
             if ch in ("\n", "\r"):
                 if self.buf:
-                    sys.stdout.write(self.command(self.buf) + "\n")
+                    line, self.buf = self.buf, ""
+                    if line[0] == "~":
+                        line = self.read_frame(line)
+                    sys.stdout.write(self.command(line) + "\n")
                     self.usb_at = time.ticks_ms()
-                    self.buf = ""
                     got = True
             elif ch >= " " and len(self.buf) < MAX_LINE:
                 self.buf += ch      # control bytes (REPL leftovers) are dropped

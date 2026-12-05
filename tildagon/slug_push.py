@@ -7,8 +7,9 @@ try:
 except ImportError:
     import binascii
 
-CHUNK = 144          # bytes a DATA line: ~200 characters, under the TiDAL's 256-byte USB
-                     # input buffer (longer lines lose their end, 2026-12-05)
+CHUNK = 144          # bytes a DATA line (192 base64 characters): within 240, the TiDAL's
+                     # longest frame (its USB input holds ~260 bytes). Measured over J8,
+                     # framed: 144 -> 10.4 ms a line, 168 -> 18.9 ms (2026-12-05)
 
 
 def ask(call, line, want, tries):

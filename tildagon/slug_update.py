@@ -35,9 +35,33 @@ class UsbLink:
         time.sleep_ms(100)
         usbhost.read(512, 50)
         self.buf = b""
+        self.framed = False
+        # Brain Slug rev 10+ reads "~4" + "PING" as one framed PING and answers PONG;
+        # older ones answer the "~4" line ERR unknown (then PONG for the plain PING
+        # line: drained). The trailing newline is an empty line to rev 10: ignored.
+        usbhost.write(b"~4\nPING\n")
+        self.framed = self._probe()
+        self.drain()
+
+    def _probe(self):
+        end = time.ticks_add(time.ticks_ms(), 1000)
+        while time.ticks_diff(end, time.ticks_ms()) > 0:
+            self.buf += self.u.read(64, 20)
+            while b"\n" in self.buf:
+                got, self.buf = self.buf.split(b"\n", 1)
+                got = got.decode().strip()
+                if got == "PONG":
+                    return True
+                if got.startswith("ERR"):
+                    return False
+        return False
 
     def call(self, line, timeout_ms=3000):
-        self.u.write((line + "\n").encode())
+        if self.framed and 24 < len(line) <= 240:   # 240: the TiDAL's MAX_FRAME
+            # Framed: the TiDAL reads it in one go (see Brain Slug read_frame)
+            self.u.write(("~%d\n%s" % (len(line), line)).encode())
+        else:
+            self.u.write((line + "\n").encode())
         end = time.ticks_add(time.ticks_ms(), timeout_ms)
         while time.ticks_diff(end, time.ticks_ms()) > 0:
             self.buf += self.u.read(64, 20)
