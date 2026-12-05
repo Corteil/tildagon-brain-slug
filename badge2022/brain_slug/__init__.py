@@ -17,7 +17,7 @@ import tidal_helpers, settings
 
 QUIET_MS = 250    # redraw the screen only after this long without a command
 HEARD_MS = 5000   # an icon stays bright this long after its link last carried a command
-ROTATION = 0      # portrait with the USB-C plug at the bottom: the slug's foot points at it
+ROTATION = 180    # portrait with the USB-C plug at the bottom (checked on the TiDAL): drips point at it
 PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
 
