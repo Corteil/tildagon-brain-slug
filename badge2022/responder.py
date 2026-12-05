@@ -23,5 +23,5 @@ while True:
         if buf:
             sys.stdout.write(handle(buf) + "\n")
             buf = ""
-    else:
-        buf += ch
+    elif ch >= " " and len(buf) < 200:
+        buf += ch      # control bytes (REPL leftovers) are dropped

@@ -32,3 +32,13 @@ For when both badges are on the bench. Everything here is unverified; the API na
 - Does J7 serial drop when the mux is high:
 - Does the 2022 badge enumerate (VID/PID from the 2022 firmware):
 - Anything that behaved differently from the README:
+
+## Bench log 2026-12-05 (TiDAL only, not yet in J8)
+
+- TiDAL stock firmware (MicroPython 1.18, `afceb56-dirty`): USB id 16d0:1114. Only use `mpremote connect PORT resume ...`: a soft reset drops it off USB until replugged. Talk to it with RTS and DTR set.
+- `badge2022/responder.py` started from the Pi: PING -> PONG, ADD 40 2 -> OK 42, about 10 ms a round trip from the Pi. The first line after mpremote got junk in front of it (now dropped: control bytes are ignored).
+- App `/apps/brain_slug` revision 1 (scheduler periodic timer, 10 ms): answered two commands, then the badge wedged with no output and no Ctrl-C on the third, every time (3 runs). Needs the reset button. Same `tick()` in a plain loop at the REPL: all commands answered, Ctrl-C fine. `poll(0)` on stdin returns `[]` when empty; `draw()` and `handle()` are fine on their own.
+- The scheduler's `set_sleep_enabled()` prints `Light sleep enabled: ...` on the USB serial (the protocol line).
+- The launcher runs a terminal menu on the USB serial (`term_menu` from `boot.py`): check it does not read our commands when Brain Slug is launched from the launcher.
+- Revision 2 (own loop in `on_activate`, Back leaves) written, not yet on the badge.
+- Left on the TiDAL: `/slug_dbg.py` (debug starter) and `/slug.log` (step log of the third wedged run, read it after the reset).
