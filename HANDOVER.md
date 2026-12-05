@@ -68,3 +68,11 @@ Empty J8 on 64e833:
 - **The TiDAL must cap its Wi-Fi power**: `tidal_helpers.esp_wifi_set_max_tx_power(20)` (5 dBm, setting `wifi_tx_power`), as the firmware's `wifi.connect()` does; above ~8 dBm it upsets the crystal and nothing it sends is heard. Without it the access point reports active but no one sees it. (The Pi's BCM43143 never saw it either way; the badge did.)
 - `tildagon/wifi_demo.py` on the stock badge: joined BrainSlug-4DB1; PING/ADD/ADD x 1/TICKS/BOGUS all right; 100 ADDs 0 bad, median 7.6 ms, p95 24.9, max 35.8.
 - USB on rev 5 at the same time: 200 ADDs 0 bad, median 5.5 ms.
+
+## usbhost firmware, 2026-12-05 (built, not yet flashed)
+
+- Recipe `builds/2026-v2.2.1-rc1-usbhost` in tildagon-firmware-builds (branch `usbhost`): dev's build plus `patches/0001-usbhost.patch` (module `usbhost`, `drivers/tildagon_usb/tildagon_usbhost.c`, copy in `tildagon/`) and `micropython-patches/usbhost.diff` (`usb_phy_deinit()`, `espressif/usb_host_cdc_acm` ^2.0.0, resolved to 2.4.1; copy in `tildagon/micropython-usbhost.diff`). `build.sh` now applies both folders.
+- Built: micropython.bin 0x23a180, 9% of the app partition free (39 KB more than dev's build).
+- start(): tud_disconnect, tusb_teardown (frees TinyUSB's interrupt), usb_phy_deinit, mux high, usb_host_install, CDC-ACM driver; a task opens the first serial device (any VID/PID), sets DTR+RTS, reopens after an unplug. stop(): close, uninstall both, free devices, mux low, usb_phy_init, mp_usbd_init (REPL back).
+- Build gotchas: a new built-in name (`device`) clashes with the old frozen_content.c / frozen_mpy in a --no-merge rebuild: delete both from build-tildagon/. ESP-IDF 5: include freertos/idf_additions.h for xTaskCreatePinnedToCore. CDC-ACM 2.4.1 has no device-descriptor getter: VID/PID come from new_dev_cb + usb_host_get_device_descriptor.
+- Tests to run on dev: `tildagon/usb_startstop.py` (nothing in J8, 3 start/stop rounds, log /usb_startstop.log), then `tildagon/usb_demo.py` with the TiDAL in J8 (log /usb_demo.log).
