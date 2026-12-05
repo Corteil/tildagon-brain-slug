@@ -17,7 +17,7 @@ while connected) is for debugging, only when picked on the Status screen.
 
 License: MIT
 """
-import os, time
+import os, time, math
 import app
 
 from app_components.tokens import clear_background
@@ -264,7 +264,42 @@ class BrainSlugApp(app.App):
             ctx.rgb(*DIM).rectangle(-80, 60, 160, 10).fill()
             ctx.rgb(*GREEN).rectangle(-80, 60, 160 * frac, 10).fill()
             self.text(ctx, "%d / %d" % (self.job_done, self.job_total), 0, 46, MUTED, 13)
-        self.text(ctx, self.message, 0, 80, self.message_rgb, 13)
+        self.arc_text(ctx, self.message, self.message_rgb)
+
+    def arc_text(self, ctx, s, rgb, r=106, size=13, max_deg=50):
+        """s along the bottom edge of the round screen, centred, upright to a reader
+        below; one character at a time, each turned to follow the circle. Cut with ".."
+        past max_deg either side (to keep clear of the menu)."""
+        ctx.font_size = size
+        ctx.text_align = ctx.CENTER
+        ctx.text_baseline = ctx.MIDDLE
+
+        def width(c):
+            try:
+                w = ctx.text_width(c)
+                if isinstance(w, (int, float)):
+                    return w
+            except Exception:
+                pass
+            return size * 0.55
+
+        room = r * math.radians(2 * max_deg)
+        s = str(s)
+        widths = [width(c) for c in s]
+        if sum(widths) > room:
+            dots = 2 * width(".")
+            while s and sum(widths) + dots > room:
+                s, widths = s[:-1], widths[:-1]
+            s, widths = s + "..", widths + [width(".")] * 2
+        angle = sum(widths) / 2 / r      # positive = left of the bottom (y points down)
+        ctx.rgb(*rgb)
+        for c, w in zip(s, widths):
+            a = angle - w / 2 / r
+            ctx.save()
+            ctx.rotate(a)
+            ctx.move_to(0, r).text(c)
+            ctx.restore()
+            angle -= w / r
 
     def draw_list(self, ctx, rows, top=-48):
         """rows: strings; the selected one is highlighted; scrolls to keep it on screen."""
@@ -287,11 +322,11 @@ class BrainSlugApp(app.App):
             if s.get("channel"):
                 rows.append("ESP-NOW channel %d" % s["channel"])
         for i, row in enumerate(rows):
-            self.text(ctx, row, -92, -54 + 16 * i, TEXT, 13, "l")
+            self.text(ctx, row, -92, -56 + 14 * i, TEXT, 13, "l")
         labels = ("Refresh" if self.slug.connected else "Connect",
                   "Link: " + dict(LINKS)[self.slug.prefer], "Exit")
         for i, label in enumerate(labels):
-            y = 26 + 17 * i
+            y = 34 + 16 * i
             if self.sel == i:
                 ctx.rgb(*DIM).rectangle(-70, y - 8, 140, 16).fill()
             self.text(ctx, label, 0, y, TEXT if self.sel == i else MUTED, 15)
