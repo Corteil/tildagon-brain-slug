@@ -78,6 +78,17 @@ await slug.release()                         # done with it (others may still us
 - **Settings:** preferred link (auto / USB / Wi-Fi), stay connected in the background.
 - Runs as a normal app with `background_task` keeping the link while minimised.
 
+## Progress (2026-12-05)
+
+- First version of the badge app in `tildagon_app/` (shared modules are symlinks to
+  `tildagon/`): Status, Files (SD card `/sdcard/brainslug` <-> TiDAL, both ways), Firmware
+  (`/sdcard/brainslug/firmware/*.bin`: dry run, then real update on a second CONFIRM, then
+  RESET), Debug (last commands, reply, ms). Library `tildagon/brainslug_api.py` (`Slug`).
+- TiDAL rev 12: LS / GET / READ for downloads, FW commands, LIMITS.
+- Blocking calls, long jobs as generators stepped ~30 ms a frame (not asyncio yet).
+- PC-tested only (`tools/test_app.py` with a fake TiDAL running the real updater/firmware
+  code); not yet on a badge. The SD card avoids splitting firmware into parts.
+
 ## Phases
 
 1. **API core**: link classes (USB, Wi-Fi) behind one interface; async client with request

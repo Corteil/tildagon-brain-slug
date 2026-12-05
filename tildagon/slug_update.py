@@ -8,7 +8,10 @@ import os, sys, time
 # loaded from an earlier run: drop them so the files just copied are the ones used.
 for _name in ("slug_push", "brainslug_wifi"):
     sys.modules.pop(_name, None)
-import slug_push
+try:
+    from . import slug_push          # inside the Brain Slug badge app
+except ImportError:
+    import slug_push                 # loose script on the badge
 
 # Watchdog for runs that use the USB host link: while it runs dev is off the Pi's USB,
 # and a hang there needed the reset button (2026-12-05). Started when the link opens,
@@ -53,10 +56,13 @@ def log(msg):
 
 
 class UsbLink:
-    def __init__(self):
+    def __init__(self, use_watchdog=True):
+        """use_watchdog: for scripts run from the Pi (see WDT_MS); the app says False,
+        as the badge's own system is running and a watchdog can't be stopped."""
         import usbhost
         self.u = usbhost
-        watchdog()
+        if use_watchdog:
+            watchdog()
         usbhost.start()
         end = time.ticks_add(time.ticks_ms(), 8000)
         while not usbhost.connected() and time.ticks_diff(end, time.ticks_ms()) > 0:

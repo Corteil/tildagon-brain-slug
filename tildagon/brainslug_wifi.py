@@ -128,7 +128,7 @@ class Link:
         for _ in range(retries + 1):
             try:
                 self.sock.sendto(line.encode(), self.addr)
-                data, _ = self.sock.recvfrom(256)
+                data, _ = self.sock.recvfrom(1500)
                 return data.decode()
             except OSError:
                 pass             # lost, late, or the network is down: try again

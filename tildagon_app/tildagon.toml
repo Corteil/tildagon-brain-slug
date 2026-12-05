@@ -1,0 +1,13 @@
+[app]
+name = "Brain Slug"
+category = "Apps"
+
+[entry]
+class = "BrainSlugApp"
+
+[metadata]
+author = "Corteil"
+license = "MIT"
+url = "https://github.com/Corteil/tildagon-brain-slug"
+description = "Use a 2022 TiDAL badge as a second processor: status, file upload/download with the SD card, TiDAL firmware update, debug log. USB in J8 (usbhost firmware) or the TiDAL's Wi-Fi."
+version = "1"

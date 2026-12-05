@@ -1,0 +1,277 @@
+"""Brain Slug: use a 2022 TiDAL badge as a second processor for the Tildagon.
+
+Four screens; LEFT/RIGHT switch between them, UP/DOWN pick a line, CONFIRM acts,
+CANCEL stops a job or sends the app to the background.
+  Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots. CONFIRM: connect / refresh
+  Files     SD card (/sdcard/brainslug) and the TiDAL's Brain Slug folder; CONFIRM copies
+            the picked file the other way, with a progress bar
+  Firmware  .bin files in /sdcard/brainslug/firmware: dry run, then update (asks twice),
+            then restart the TiDAL
+  Debug     the last commands with reply and time; CONFIRM sends PING
+
+The link is USB in J8 when this firmware has usbhost (the badge then leaves the
+computer's USB while connected), else the TiDAL's Wi-Fi (BrainSlug-XXXX).
+
+License: MIT
+"""
+import os, time
+import app
+
+from app_components.tokens import clear_background
+from events.input import Buttons, BUTTON_TYPES
+
+from .brainslug_api import Slug
+
+SD = "/sdcard/brainslug"
+FW_DIR = SD + "/firmware"
+SCREENS = ("Status", "Files", "Firmware", "Debug")
+STEP_MS = 30                     # work done per frame on a long job
+GREEN = (0.2, 0.95, 0.4)
+TEXT = (1, 1, 1)
+MUTED = (0.6, 0.6, 0.66)
+DIM = (0.18, 0.18, 0.24)
+BAD = (1.0, 0.35, 0.3)
+WARN = (1.0, 0.75, 0.15)
+
+
+def sd_files(folder):
+    try:
+        return sorted(n for n in os.listdir(folder) if not os.stat(folder + "/" + n)[0] & 0x4000)
+    except OSError:
+        return None              # no card, or no folder
+
+
+class BrainSlugApp(app.App):
+    def __init__(self):
+        super().__init__()
+        self.buttons = Buttons(self)
+        self.slug = Slug()
+        self.screen = 0
+        self.sel = 0
+        self.status = {}
+        self.message, self.message_rgb = "CONFIRM: connect", MUTED
+        self.job = None          # generator of (done, total)
+        self.job_name = ""
+        self.job_done = self.job_total = 0
+        self.job_after = None    # called with True/False when the job ends
+        self.files = []          # Files screen: (side, name, size) side "SD" or "TiDAL"
+        self.firmwares = []
+        self.armed = None        # Firmware: the .bin whose real update was asked for once
+
+    # --- helpers ---
+
+    def say(self, msg, rgb=MUTED):
+        self.message, self.message_rgb = msg, rgb
+
+    def attempt(self, fn):
+        try:
+            fn()
+        except Exception as e:
+            self.say(str(e) or repr(e), BAD)
+
+    def start(self, name, steps, after=None):
+        self.job, self.job_name, self.job_after = steps, name, after
+        self.job_done = self.job_total = 0
+        self.say(name + "...", WARN)
+
+    def connect(self):
+        self.say("connecting...", WARN)
+        kind = self.slug.connect()
+        self.status = self.slug.limits
+        self.say("connected over " + kind, GREEN)
+
+    def refresh_files(self):
+        self.files = []
+        local = sd_files(SD)
+        for name in local or []:
+            self.files.append(("SD", name, os.stat(SD + "/" + name)[6]))
+        if self.slug.connected:
+            for name, size in self.slug.ls():
+                if size is not None:
+                    self.files.append(("TiDAL", name, size))
+        if local is None:
+            self.say("no SD card folder " + SD, WARN)
+        self.sel = min(self.sel, max(0, len(self.files) - 1))
+
+    def refresh_firmwares(self):
+        self.firmwares = sd_files(FW_DIR) or []
+        self.firmwares = [n for n in self.firmwares if n.endswith(".bin")]
+        if not self.firmwares:
+            self.say("put .bin files in " + FW_DIR, WARN)
+        self.sel = min(self.sel, max(0, len(self.firmwares) - 1))
+
+    def lines(self):
+        """Number of selectable lines on the current screen."""
+        name = SCREENS[self.screen]
+        if name == "Files":
+            return len(self.files)
+        if name == "Firmware":
+            return len(self.firmwares) + (1 if self.slug.connected else 0)   # + RESET line
+        return 0
+
+    # --- actions ---
+
+    def act(self):
+        name = SCREENS[self.screen]
+        if name == "Status" or not self.slug.connected:
+            self.attempt(self.connect)
+            if self.slug.connected and name == "Files":
+                self.attempt(self.refresh_files)
+            return
+        if name == "Files" and self.files:
+            side, fname, _ = self.files[self.sel]
+            if side == "SD":
+                steps = self.slug.upload(SD + "/" + fname, fname)
+                self.start("upload " + fname, steps, lambda ok: self.attempt(self.refresh_files))
+            else:
+                try:
+                    os.mkdir(SD)
+                except OSError:
+                    pass
+                steps = self.slug.download(fname, SD + "/" + fname)
+                self.start("download " + fname, steps, lambda ok: self.attempt(self.refresh_files))
+        elif name == "Firmware":
+            if self.sel == len(self.firmwares):          # the RESET line
+                self.attempt(lambda: self.say("RESET -> %s" % self.slug.reset(), GREEN))
+                self.slug.close()
+                return
+            if not self.firmwares:
+                return
+            fname = self.firmwares[self.sel]
+            path = FW_DIR + "/" + fname
+            if self.armed == fname:
+                self.armed = None
+                self.start("update " + fname, self.slug.firmware(path, dry=False),
+                           lambda ok: ok and self.say("done: pick RESET to boot it", GREEN))
+            else:
+                # first CONFIRM: a dry run; it arms the real update for the next CONFIRM
+                self.start("dry run " + fname, self.slug.firmware(path, dry=True),
+                           lambda ok: ok and self.arm(fname))
+        elif name == "Debug":
+            self.attempt(lambda: self.say("PING -> %s" % self.slug.call("PING"), GREEN))
+
+    def arm(self, fname):
+        self.armed = fname
+        self.say("dry run OK. CONFIRM again to write it", WARN)
+
+    # --- app loop ---
+
+    def update(self, delta):
+        b = self.buttons
+        if self.job is not None:
+            if b.pressed(BUTTON_TYPES["CANCEL"]):
+                b.clear()
+                self.job.close()
+                self.job = None
+                self.say("stopped", WARN)
+                return
+            end = time.ticks_add(time.ticks_ms(), STEP_MS)
+            try:
+                while time.ticks_diff(end, time.ticks_ms()) > 0:
+                    self.job_done, self.job_total = next(self.job)
+            except StopIteration:
+                self.job = None
+                self.say(self.job_name + ": OK", GREEN)
+                if self.job_after:
+                    self.job_after(True)
+            except Exception as e:
+                self.job = None
+                self.say(self.job_name + ": " + (str(e) or repr(e)), BAD)
+                if self.job_after:
+                    self.job_after(False)
+            return
+        if b.pressed(BUTTON_TYPES["RIGHT"]) or b.pressed(BUTTON_TYPES["LEFT"]):
+            step = 1 if b.pressed(BUTTON_TYPES["RIGHT"]) else -1
+            b.clear()
+            self.screen = (self.screen + step) % len(SCREENS)
+            self.sel = 0
+            self.armed = None
+            name = SCREENS[self.screen]
+            if name == "Files":
+                self.attempt(self.refresh_files)
+            elif name == "Firmware":
+                self.attempt(self.refresh_firmwares)
+        elif b.pressed(BUTTON_TYPES["DOWN"]):
+            b.clear()
+            if self.lines():
+                self.sel = (self.sel + 1) % self.lines()
+                self.armed = None
+        elif b.pressed(BUTTON_TYPES["UP"]):
+            b.clear()
+            if self.lines():
+                self.sel = (self.sel - 1) % self.lines()
+                self.armed = None
+        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
+            b.clear()
+            self.act()
+        elif b.pressed(BUTTON_TYPES["CANCEL"]):
+            b.clear()
+            self.minimise()
+
+    def text(self, ctx, s, x, y, rgb=TEXT, size=16, align="c"):
+        ctx.font_size = size
+        ctx.text_align = ctx.LEFT if align == "l" else ctx.CENTER
+        ctx.text_baseline = ctx.MIDDLE
+        ctx.rgb(*rgb).move_to(x, y).text(s)
+
+    def draw(self, ctx):
+        clear_background(ctx)
+        name = SCREENS[self.screen]
+        self.text(ctx, "< " + name.upper() + " >", 0, -92, GREEN, 18)
+        link = self.slug.kind.upper() if self.slug.connected else "NOT CONNECTED"
+        self.text(ctx, link, 0, -72, GREEN if self.slug.connected else MUTED, 13)
+        getattr(self, "draw_" + name.lower())(ctx)
+        if self.job is not None:
+            frac = self.job_done / self.job_total if self.job_total else 0
+            ctx.rgb(*DIM).rectangle(-80, 60, 160, 10).fill()
+            ctx.rgb(*GREEN).rectangle(-80, 60, 160 * frac, 10).fill()
+            self.text(ctx, "%d / %d" % (self.job_done, self.job_total), 0, 46, MUTED, 13)
+        self.text(ctx, self.message[:30], 0, 84, self.message_rgb, 13)
+
+    def draw_list(self, ctx, rows, top=-48):
+        """rows: strings; the selected one is highlighted; scrolls to keep it on screen."""
+        first = max(0, self.sel - 3)
+        for i, row in enumerate(rows[first:first + 6]):
+            y = top + 17 * i
+            if first + i == self.sel:
+                ctx.rgb(*DIM).rectangle(-100, y - 8, 200, 16).fill()
+            self.text(ctx, row[:26], -92, y, TEXT if first + i == self.sel else MUTED, 14, "l")
+
+    def draw_status(self, ctx):
+        s = self.status
+        rows = []
+        if s:
+            rows.append("TiDAL %s" % s.get("essid", "?")[-4:])
+            rows.append("ping %s ms" % s.get("ping_ms", "-"))
+            rows.append("frame %s  espnow %s" % (s.get("frame", "-"), "yes" if s.get("espnow") else "no"))
+            rows.append("firmware %s (spare %s)" % (s.get("running", "?"), s.get("spare", "?")))
+            rows.append("Wi-Fi %s, %s joined" % ("up" if s.get("ap") else "down", s.get("stations", 0)))
+        for i, row in enumerate(rows):
+            self.text(ctx, row, -92, -48 + 17 * i, TEXT, 14, "l")
+
+    def draw_files(self, ctx):
+        rows = ["%s %s %d" % ("->" if side == "SD" else "<-", name, size) for side, name, size in self.files]
+        if not rows:
+            self.text(ctx, "no files", 0, -20, MUTED, 14)
+        self.draw_list(ctx, rows)
+
+    def draw_firmware(self, ctx):
+        rows = [("* " if n == self.armed else "") + n for n in self.firmwares]
+        if self.slug.connected:
+            rows.append("RESET the TiDAL")
+        self.draw_list(ctx, rows)
+
+    def draw_debug(self, ctx):
+        slug = self.slug
+        self.text(ctx, "%d calls  %d errors  last %s ms" % (slug.calls, slug.errors, slug.last_ms), 0, -52, MUTED, 13)
+        for i, (_, line, reply, ms) in enumerate(slug.log[-6:]):
+            y = -34 + 15 * i
+            self.text(ctx, "%s -> %s" % (line[:12], (reply or "none")[:10]), -96, y,
+                      BAD if not reply or reply.startswith("ERR") else TEXT, 12, "l")
+            self.text(ctx, "%d" % ms, 96, y, MUTED, 12)
+
+    def on_exit(self):
+        self.slug.close()
+
+
+__app_export__ = BrainSlugApp

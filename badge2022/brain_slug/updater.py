@@ -6,10 +6,14 @@
 # All of them can be sent again when a reply is lost (UDP may also repeat a datagram):
 # a repeated PUT, the last DATA block again, or END again is answered without redoing it.
 #   ABORT                  drop a file in progress
+#   LS [dir]               "OK name:size name/ ..." (a trailing / marks a folder)
+#   GET <path>             open a file to read: "OK <size> <sha256>"
+#   READ <offset> <n>      "OK <base64>" of up to MAX_READ bytes of the open file
 # Data goes to <path>.new first, so a broken transfer never leaves half a file.
 import os, hashlib, ubinascii
 
 APP_DIR = "/apps/brain_slug"
+MAX_READ = 768           # bytes per READ reply (~1 KB of base64)
 
 
 def full_path(name):
@@ -32,6 +36,7 @@ class Updater:
         self.size = self.done = 0
         self.sha = None
         self.finished = None     # (path, sha hex) of the last file swapped in
+        self.reading = None      # (path, size) opened by GET
 
     def progress(self):
         name = self.target.rsplit("/", 1)[-1]
@@ -96,4 +101,40 @@ class Updater:
         if op == "ABORT":
             self.abort()
             return "OK"
+        if op == "LS":
+            folder = full_path(parts[1]) if len(parts) > 1 else APP_DIR
+            if folder is None:
+                return "ERR path"
+            items = []
+            for name in sorted(os.listdir(folder)):
+                st = os.stat(folder.rstrip("/") + "/" + name)
+                items.append(name + "/" if st[0] & 0x4000 else "%s:%d" % (name, st[6]))
+            return "OK " + " ".join(items)
+        if op == "GET":
+            if len(parts) != 2:
+                return "ERR args"
+            path = full_path(parts[1])
+            if path is None:
+                return "ERR path"
+            sha = hashlib.sha256()
+            size = 0
+            with open(path, "rb") as f:
+                while True:
+                    data = f.read(1024)
+                    if not data:
+                        break
+                    sha.update(data)
+                    size += len(data)
+            self.reading = (path, size)
+            return "OK %d %s" % (size, ubinascii.hexlify(sha.digest()).decode())
+        if op == "READ":
+            if not self.reading:
+                return "ERR no file"
+            if len(parts) != 3:
+                return "ERR args"
+            offset, n = int(parts[1]), min(int(parts[2]), MAX_READ)
+            with open(self.reading[0], "rb") as f:
+                f.seek(offset)
+                data = f.read(n)
+            return "OK " + ubinascii.b2a_base64(data).decode().strip()
         return None
