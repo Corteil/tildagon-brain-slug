@@ -86,4 +86,10 @@ for sel, msg, name in ((0, "connected over espnow", "status.png"),
     a.sel = sel
     a.say(msg, appmod.GREEN)
     c = PilCtx(); a.draw(c); c.save_png(name)
+a.firmwares = ["micropython.bin", "espnow-1.bin"]
+a.files = [("SD", "notes.txt", 1200), ("TiDAL", "slug.bin", 48004)]
+for name in ("Files", "Firmware", "Debug"):
+    a.screen, a.sel = appmod.SCREENS.index(name), 0
+    a.say("", appmod.MUTED)
+    c = PilCtx(); a.draw(c); c.save_png(name.lower() + ".png")
 print("previews in", out)

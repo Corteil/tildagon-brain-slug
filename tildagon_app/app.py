@@ -284,7 +284,8 @@ class BrainSlugApp(app.App):
         if name == "Title":
             self.draw_title(ctx)
             return
-        self.text(ctx, "< " + name.upper() + " >", 0, -92, GREEN, 18)
+        # along the top edge, as BRAIN SLUG on the title screen: room for < FIRMWARE >
+        self.arc_text(ctx, "< " + name.upper() + " >", GREEN, r=100, size=18, top=True)
         link = self.slug.kind.upper() if self.slug.connected else "NOT CONNECTED"
         self.text(ctx, link, 0, -72, GREEN if self.slug.connected else MUTED, 13)
         getattr(self, "draw_" + name.lower())(ctx)
@@ -391,7 +392,8 @@ class BrainSlugApp(app.App):
 
     def draw_debug(self, ctx):
         slug = self.slug
-        self.text(ctx, "%d calls  %d errors  last %s ms" % (slug.calls, slug.errors, slug.last_ms), 0, -52, MUTED, 13)
+        last = "-" if slug.last_ms is None else "%d ms" % slug.last_ms
+        self.text(ctx, "%d calls, %d errors, %s" % (slug.calls, slug.errors, last), 0, -52, MUTED, 13)
         for i, (_, line, reply, ms) in enumerate(slug.log[-6:]):
             y = -34 + 15 * i
             self.text(ctx, "%s -> %s" % (line[:12], (reply or "none")[:10]), -96, y,
