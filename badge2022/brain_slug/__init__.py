@@ -277,10 +277,10 @@ class BrainSlug(TextApp):
             return 0
 
     def icon_state(self):
-        # The second box is the radio: Wi-Fi and ESP-NOW
-        return (self.usb_at is not None, self.recent(self.usb_at),
-                self.sock is not None or self.esp is not None,
-                self.recent(self.udp_at) or self.recent(self.esp_at) or self.stations() > 0)
+        # Boxes: ESP-NOW (the main link) and Wi-Fi. USB in J8 is for debugging: no box,
+        # it shows as U<n> in the counts line.
+        return (self.esp is not None, self.recent(self.esp_at),
+                self.sock is not None, self.recent(self.udp_at) or self.stations() > 0)
 
     def draw_icons(self):
         self.shown = self.icon_state()

@@ -9,7 +9,7 @@
 import sys, time
 for _name in ("slug_update", "slug_push"):
     sys.modules.pop(_name, None)   # resume keeps old copies loaded
-from slug_update import UsbLink, end_run, feed
+from slug_update import open_link, preferred, end_run, feed
 import slug_push
 import badge_screen
 
@@ -27,8 +27,8 @@ badge_screen.show("TiDAL firmware", "connecting...", foot="USB off meanwhile", f
 link = None
 ok = True
 try:
-    link = UsbLink()
-    log("USB link, frame %d, chunk %d" % (link.max_frame, link.chunk))
+    link = open_link(preferred())
+    log("%s link, frame %d, chunk %d" % (link.kind, getattr(link, "max_frame", 240), getattr(link, "chunk", slug_push.CHUNK)))
     for line in open("/fw_job.txt"):
         parts = line.split()
         if not parts:
@@ -43,7 +43,7 @@ try:
             t0 = time.ticks_ms()
             badge_screen.show("TiDAL firmware", "sending from %d KB" % (int(parts[1]) // 1024),
                               foot="USB off meanwhile", force=True)
-            end = slug_push.push_firmware_part(link.call, "/fw_part.bin", int(parts[1]), log, chunk=link.chunk)
+            end = slug_push.push_firmware_part(link.call, "/fw_part.bin", int(parts[1]), log, chunk=getattr(link, "chunk", slug_push.CHUNK))
             ms = time.ticks_diff(time.ticks_ms(), t0)
             log("part to %d in %d ms" % (end, ms))
         elif parts[0] == "END":

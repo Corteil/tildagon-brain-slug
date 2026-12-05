@@ -1,1 +1,1 @@
-{"name": "Brain Slug", "description": "Answers PING / ADD / TICKS for a Tildagon, over USB serial (J8) and its own Wi-Fi (UDP 5005).", "category": "utility", "author": "Corteil", "revision": 13}
+{"name": "Brain Slug", "description": "Answers PING / ADD / TICKS for a Tildagon, over ESP-NOW, its own Wi-Fi (UDP 5005) and, for debugging, USB serial (J8).", "category": "utility", "author": "Corteil", "revision": 14}

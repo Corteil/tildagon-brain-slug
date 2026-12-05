@@ -132,7 +132,7 @@ def link_colour(up, heard):
     return GREEN if heard else (WAIT if up else OFF)
 
 
-BOX_W, BOX_H = 40, 12      # both status boxes the same size
+BOX_W, BOX_H = 48, 12      # both status boxes the same size (5 letters + margin)
 
 
 def status_box(g, font, x, label, c):
@@ -141,8 +141,9 @@ def status_box(g, font, x, label, c):
     g.text(font, label, x + (BOX_W - 8 * len(label)) // 2, (BOX_H - 8) // 2, BLACK, c)
 
 
-def draw_icons(g, font, usb_up, usb_heard, wifi_up, wifi_heard):
-    status_box(g, font, 0, "USB", link_colour(usb_up, usb_heard))
+def draw_icons(g, font, esp_up, esp_heard, wifi_up, wifi_heard):
+    """ESP-NOW (the main link) on the left, Wi-Fi on the right; USB (debug) has no box."""
+    status_box(g, font, 0, "ESP-N", link_colour(esp_up, esp_heard))
     status_box(g, font, W - BOX_W, "WIFI", link_colour(wifi_up, wifi_heard))
 
 

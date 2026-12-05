@@ -3,16 +3,17 @@
 Four screens; LEFT/RIGHT switch between them, UP/DOWN pick a line, CONFIRM acts,
 CANCEL stops a job or sends the app to the background; Exit (Status screen) quits.
   Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
-            refresh" and "Exit" (closes the link and quits the app)
+            refresh", "Link" (AUTO = ESP-NOW then Wi-Fi; ESP-NOW; WI-FI; USB DEBUG = J8 with
+            the usbhost firmware) and "Exit" (closes the link and quits the app)
   Files     SD card (/sdcard/brainslug) and the TiDAL's Brain Slug folder; CONFIRM copies
             the picked file the other way, with a progress bar
   Firmware  .bin files in /sdcard/brainslug/firmware: dry run, then update (asks twice),
             then restart the TiDAL
   Debug     the last commands with reply and time; CONFIRM sends PING
 
-The link is USB in J8 when this firmware has usbhost (the badge then leaves the
-computer's USB while connected), else ESP-NOW (a TiDAL with the rebuilt firmware),
-else the TiDAL's Wi-Fi (BrainSlug-XXXX).
+The link is ESP-NOW (a TiDAL with the rebuilt firmware), else the TiDAL's Wi-Fi
+(BrainSlug-XXXX). USB in J8 (usbhost firmware; the badge leaves the computer's USB
+while connected) is for debugging, only when picked on the Status screen.
 
 License: MIT
 """
@@ -27,6 +28,7 @@ from .brainslug_api import Slug
 SD = "/sdcard/brainslug"
 FW_DIR = SD + "/firmware"
 SCREENS = ("Status", "Files", "Firmware", "Debug")
+LINKS = (("auto", "AUTO"), ("espnow", "ESP-NOW"), ("wifi", "WI-FI"), ("usb", "USB DEBUG"))
 STEP_MS = 30                     # work done per frame on a long job
 GREEN = (0.2, 0.95, 0.4)
 TEXT = (1, 1, 1)
@@ -119,7 +121,7 @@ class BrainSlugApp(app.App):
         """Number of selectable lines on the current screen."""
         name = SCREENS[self.screen]
         if name == "Status":
-            return 2                                   # Connect / refresh, Exit
+            return 3                                   # Connect / refresh, Link, Exit
         if name == "Files":
             return len(self.files)
         if name == "Firmware":
@@ -131,6 +133,9 @@ class BrainSlugApp(app.App):
     def act(self):
         name = SCREENS[self.screen]
         if name == "Status" and self.sel == 1:
+            self.next_link()
+            return
+        if name == "Status" and self.sel == 2:
             self.exit()
             return
         if name == "Status" or not self.slug.connected:
@@ -169,6 +174,14 @@ class BrainSlugApp(app.App):
                            lambda ok: ok and self.arm(fname))
         elif name == "Debug":
             self.attempt(lambda: self.say("PING -> %s" % self.slug.call("PING"), GREEN))
+
+    def next_link(self):
+        """Pick the next link; it is used from the next Connect."""
+        kinds = [k for k, _ in LINKS]
+        self.slug.close()
+        self.slug.prefer = kinds[(kinds.index(self.slug.prefer) + 1) % len(kinds)]
+        self.status = {}
+        self.say("link: %s - CONFIRM Connect" % dict(LINKS)[self.slug.prefer], MUTED)
 
     def exit(self):
         """Close the link (USB host off: the badge's USB comes back) and quit the app."""
@@ -275,10 +288,12 @@ class BrainSlugApp(app.App):
                 rows.append("ESP-NOW channel %d" % s["channel"])
         for i, row in enumerate(rows):
             self.text(ctx, row, -92, -54 + 16 * i, TEXT, 13, "l")
-        for i, label in enumerate(("Refresh" if self.slug.connected else "Connect", "Exit")):
-            y = 30 + 18 * i
+        labels = ("Refresh" if self.slug.connected else "Connect",
+                  "Link: " + dict(LINKS)[self.slug.prefer], "Exit")
+        for i, label in enumerate(labels):
+            y = 26 + 17 * i
             if self.sel == i:
-                ctx.rgb(*DIM).rectangle(-60, y - 9, 120, 18).fill()
+                ctx.rgb(*DIM).rectangle(-70, y - 8, 140, 16).fill()
             self.text(ctx, label, 0, y, TEXT if self.sel == i else MUTED, 15)
 
     def draw_files(self, ctx):

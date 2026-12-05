@@ -3,7 +3,7 @@
 # TiDAL's Wi-Fi. Used by the
 # Brain Slug badge app; other apps can use it the same way.
 #
-#   slug = Slug()                    # USB if usbhost is there, else Wi-Fi
+#   slug = Slug()                    # ESP-NOW, else Wi-Fi (Slug("usb"): J8, for debugging)
 #   slug.connect()
 #   slug.call("ADD 2 3")             # -> "OK 5"
 #   for done, total in slug.upload("/sdcard/brainslug/x.py", "x.py"): ...
@@ -26,8 +26,8 @@ LOG_LINES = 40
 
 class Slug:
     def __init__(self, prefer="auto"):
-        """prefer: "auto" (USB if this firmware has usbhost, else ESP-NOW, else Wi-Fi),
-        "usb", "espnow" or "wifi"."""
+        """prefer: "auto" (ESP-NOW, else Wi-Fi), "espnow", "wifi" or "usb" (J8, usbhost
+        firmware: for debugging)."""
         self.prefer = prefer
         self.link = None
         self.kind = None             # "usb" | "espnow" | "wifi"

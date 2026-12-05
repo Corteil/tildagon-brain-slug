@@ -38,7 +38,7 @@ if art.draw_image(g, os.path.join(here, "slug.bin")) is None:
 out = sys.argv[1] if len(sys.argv) > 1 else "slug.png"
 art.draw_icons(g, None, True, True, True, False)
 g.text(None, "4DB1", (art.W - 32) // 2, 2)
-g.text(None, "USB 128 WIFI 42", 0, 20)
+g.text(None, "U0 W42 E128", 0, 20)
 g.text(None, "ADD 2 3 OK 5", 0, 32)
 g.im.resize((art.W * 3, art.H * 3), Image.NEAREST).save(out)
 # The pairing prompt (only with the TiDAL's "brain_slug_pairing" setting on).

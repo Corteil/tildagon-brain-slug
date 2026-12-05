@@ -59,23 +59,37 @@ def log(msg):
         f.write("%d %s\n" % (time.ticks_ms(), msg))
 
 
+def on_wifi():
+    try:
+        import network
+        return network.WLAN(network.STA_IF).isconnected()
+    except Exception:
+        return False
+
+
 def open_link(prefer="auto", use_watchdog=True):
-    """The first link that works: prefer "auto" (USB, then ESP-NOW, then Wi-Fi), or
-    "usb", "espnow" or "wifi". Every link has .kind and call(line, timeout_ms)."""
-    order = ("usb", "espnow", "wifi") if prefer == "auto" else (prefer,)
+    """The first link that works. prefer: "auto" (ESP-NOW, then Wi-Fi), "espnow", "wifi",
+    or "usb": USB in J8 (usbhost firmware) is for debugging and only used when asked
+    for. Every link has .kind and call(line, timeout_ms).
+    A badge on a Wi-Fi network first looks for the TiDAL on that network's channel;
+    if it isn't there, auto leaves the network to hunt (the Wi-Fi link would leave it
+    anyway, to join the TiDAL's)."""
+    order = ("espnow", "espnow!", "wifi") if prefer == "auto" else (prefer,)
     errors = []
     for kind in order:
         try:
             if kind == "usb":
                 import usbhost  # noqa: F401  (only in the usbhost firmware)
                 return UsbLink(use_watchdog)
-            if kind == "espnow":
+            if kind in ("espnow", "espnow!"):
+                if kind == "espnow!" and not on_wifi():
+                    continue         # the first try already hunted every channel
                 try:
                     from . import brainslug_espnow
                 except ImportError:
                     import brainslug_espnow
-                # asked for by name: may leave a Wi-Fi network to find the TiDAL's channel
-                return brainslug_espnow.Link(leave_wifi=prefer == "espnow")
+                # leave_wifi: asked for by name, or auto's second try
+                return brainslug_espnow.Link(leave_wifi=kind == "espnow!" or prefer == "espnow")
             if kind == "wifi":
                 try:
                     from . import brainslug_wifi
@@ -91,7 +105,7 @@ def open_link(prefer="auto", use_watchdog=True):
 
 
 def preferred():
-    """/slug_link.txt on the badge can say usb, espnow or wifi (default auto)."""
+    """/slug_link.txt on the badge can say espnow, wifi or usb (debug); default auto."""
     try:
         with open("/slug_link.txt") as f:
             return f.read().strip() or "auto"

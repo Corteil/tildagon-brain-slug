@@ -113,6 +113,12 @@ assert getattr(a, "minimised", False)
 press("RIGHT")                                     # back round to Status
 assert appmod.SCREENS[a.screen] == "Status"
 press("CONFIRM"); assert a.slug.connected          # Connect
-press("DOWN"); press("CONFIRM")                    # Exit
+press("DOWN"); press("CONFIRM")                    # Link: AUTO -> ESP-NOW
+assert a.slug.prefer == "espnow" and not a.slug.connected, a.slug.prefer
+for _ in range(3): press("CONFIRM")                # -> WI-FI -> USB DEBUG -> AUTO
+assert a.slug.prefer == "auto"
+press("CONFIRM"); press("UP"); press("CONFIRM")    # ESP-NOW, back to Connect, connect
+assert a.slug.connected
+press("DOWN"); press("DOWN"); press("CONFIRM")     # Exit
 assert getattr(a, "terminated", False) and not a.slug.connected
 print("app tests pass (%d calls)" % a.slug.calls)
