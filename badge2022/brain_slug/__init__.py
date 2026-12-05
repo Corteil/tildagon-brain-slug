@@ -8,10 +8,16 @@ from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
 import sys, time, uselect, network, socket, ubinascii
-import vga2_16x16
+from . import slug_art as art
+try:
+    import vga2_8x8 as SMALL
+except ImportError:
+    import vga1_8x8 as SMALL
 import tidal_helpers, settings
 
 QUIET_MS = 250    # redraw the screen only after this long without a command
+HEARD_MS = 5000   # an icon stays bright this long after its link last carried a command
+ROTATION = 0      # portrait with the USB-C plug at the bottom: the slug's foot points at it
 PORT = 5005
 PASSWORD = "brainslug"   # WPA2 needs 8 or more characters
 
@@ -42,7 +48,6 @@ class BrainSlug(TextApp):
     TITLE = "Brain Slug"
     BG = BLACK
     FG = GREEN
-    FONT = vga2_16x16        # landscape 240 x 135: 15 characters, 8 lines
 
     def on_start(self):
         super().on_start()
@@ -56,6 +61,9 @@ class BrainSlug(TextApp):
         self.ssid = "BrainSlug-" + mac[-4:].upper()
         self.sock = None
         self.udp = 0
+        self.usb_at = None       # ticks of the last command on each link
+        self.udp_at = None
+        self.shown = None        # icon state on screen, to redraw only on a change
 
     def start_ap(self):
         self.ap.active(True)
@@ -81,8 +89,9 @@ class BrainSlug(TextApp):
         sched.sleep_enabled = False  # not set_sleep_enabled(): it prints on our serial line
         self.start_ap()
         turned_from = self.get_rotation()
-        self.set_rotation((turned_from + 90) % 360, redraw=False)  # landscape
-        self.window.cls()
+        self.set_rotation(ROTATION, redraw=False)
+        display.fill(BLACK)
+        art.draw_slug(display)
         self.draw()
         dirty = False
         last = time.ticks_ms()
@@ -92,9 +101,13 @@ class BrainSlug(TextApp):
                 if self.tick():
                     dirty = True
                     last = now
-                elif dirty and time.ticks_diff(now, last) > QUIET_MS:
-                    self.draw()      # 40-80 ms: only once the commands stop
-                    dirty = False
+                elif time.ticks_diff(now, last) > QUIET_MS:
+                    if dirty:
+                        self.draw()  # only once the commands stop
+                        dirty = False
+                    elif self.icon_state() != self.shown:
+                        self.draw_icons()   # a link went quiet, or a station joined
+                    last = now
                 time.sleep_ms(2)
         finally:
             sched.sleep_enabled = was
@@ -104,13 +117,31 @@ class BrainSlug(TextApp):
             time.sleep_ms(10)        # wait for release so the launcher doesn't see it
         self.navigate_back()
 
+    def recent(self, at):
+        return at is not None and time.ticks_diff(time.ticks_ms(), at) < HEARD_MS
+
+    def stations(self):
+        try:
+            return len(self.ap.status("stations"))
+        except Exception:
+            return 0
+
+    def icon_state(self):
+        return (self.usb_at is not None, self.recent(self.usb_at),
+                self.sock is not None, self.recent(self.udp_at) or self.stations() > 0)
+
+    def draw_icons(self):
+        self.shown = self.icon_state()
+        art.draw_icons(display, *self.shown)
+
     def draw(self):
-        w = self.window
-        w.println("USB + Wi-Fi", 0)
-        w.println(self.ssid, 1)
-        w.println("Answered %d" % self.count, 2)
-        w.println("  Wi-Fi %d" % self.udp, 3)
-        w.println(self.last[:15], 4)
+        self.draw_icons()
+        lines = ("USB %d" % (self.count - self.udp), "WIFI %d" % self.udp,
+                 "", self.ssid, "pw " + PASSWORD, self.last[:16])
+        y = 40
+        for text in lines:
+            display.text(SMALL, "%-16s" % text, 0, y, art.GREEN, BLACK)
+            y += 10
 
     def tick(self):
         """Read what has arrived; answer each whole line. True if anything was answered."""
@@ -122,6 +153,7 @@ class BrainSlug(TextApp):
                     reply = handle(self.buf)
                     sys.stdout.write(reply + "\n")
                     self.count += 1
+                    self.usb_at = time.ticks_ms()
                     self.last = self.buf + " " + reply
                     self.buf = ""
                     got = True
@@ -140,6 +172,7 @@ class BrainSlug(TextApp):
                 pass
             self.count += 1
             self.udp += 1
+            self.udp_at = time.ticks_ms()
             self.last = cmd + " " + reply
             got = True
         return got
