@@ -365,13 +365,12 @@ class BrainSlugApp(app.App):
             rows.append("TiDAL %s" % s.get("essid", "?")[-4:])
             rows.append("ping %s ms" % s.get("ping_ms", "-"))
             rows.append("frame %s  espnow %s" % (s.get("frame", "-"), "yes" if s.get("espnow") else "no"))
-            rows.append("firmware %s (spare %s)" % (s.get("running", "?"), s.get("spare", "?")))
+            rows.append("firmware %s" % s.get("running", "?"))     # the spare is the other slot
             rows.append("Wi-Fi %s, %s joined" % ("up" if s.get("ap") else "down", s.get("stations", 0)))
             if s.get("channel"):
                 rows.append("ESP-NOW channel %d" % s["channel"])
         for i, row in enumerate(rows):
-            small = row.startswith("firmware")      # the longest: smaller, so it fits
-            self.text(ctx, row, -92, -56 + 14 * i, TEXT, 11 if small else 13, "l")
+            self.text(ctx, row, -92, -56 + 14 * i, TEXT, 13, "l")
         labels = ("Refresh" if self.slug.connected else "Connect",
                   "Link: " + dict(LINKS)[self.slug.prefer], "Exit")
         for i, label in enumerate(labels):
