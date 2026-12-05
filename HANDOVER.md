@@ -40,5 +40,9 @@ For when both badges are on the bench. Everything here is unverified; the API na
 - App `/apps/brain_slug` revision 1 (scheduler periodic timer, 10 ms): answered two commands, then the badge wedged with no output and no Ctrl-C on the third, every time (3 runs). Needs the reset button. Same `tick()` in a plain loop at the REPL: all commands answered, Ctrl-C fine. `poll(0)` on stdin returns `[]` when empty; `draw()` and `handle()` are fine on their own.
 - The scheduler's `set_sleep_enabled()` prints `Light sleep enabled: ...` on the USB serial (the protocol line).
 - The launcher runs a terminal menu on the USB serial (`term_menu` from `boot.py`): check it does not read our commands when Brain Slug is launched from the launcher.
-- Revision 2 (own loop in `on_activate`, Back leaves) written, not yet on the badge.
-- Left on the TiDAL: `/slug_dbg.py` (debug starter) and `/slug.log` (step log of the third wedged run, read it after the reset).
+- Step log of a revision 1 run: after PING `written` but no `drawn`; the next tick took ADD 2 3 13 ms later; after that reply (51 ms to write) it froze, again in the redraw. So the redraw from a scheduler timer is what breaks.
+- Revision 2 (own loop in `on_activate`, Back leaves): no freeze, Ctrl-C works, but replies slowed to ~230 ms (each redraw 40-80 ms held up the next command).
+- Revision 3 (redraw only after 250 ms without a command), under the scheduler from the Pi: PING/ADD/ADD x 1/TICKS/BOGUS all right; 200 ADDs 0 bad, median 33.5 ms, p95 37.6, max 42.8 (plain responder: ~10 ms; not looked into yet).
+- `machine.reset()` from the REPL brings the TiDAL back at the launcher on USB (only a soft reset drops it).
+- The launcher (`app_launcher.main`) with setting `uart_menu_app` on (the default) runs the scheduler and apps in a second thread while the main thread runs `term_menu.UartMenu` on the USB serial, which reads stdin all the time: it would race Brain Slug for the commands. With the setting off, the launcher runs the scheduler on the main thread and there is no serial menu.
+- Left on the TiDAL: `/slug_start.py` (starts Brain Slug without the launcher, for tests from the Pi).

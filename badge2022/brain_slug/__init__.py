@@ -6,6 +6,8 @@ from app import TextApp
 from scheduler import get_scheduler
 import sys, time, uselect
 
+QUIET_MS = 250    # redraw the screen only after this long without a command
+
 
 def handle(cmd):
     parts = cmd.split()
@@ -48,11 +50,18 @@ class BrainSlug(TextApp):
         was = sched.sleep_enabled
         sched.sleep_enabled = False  # not set_sleep_enabled(): it prints on our serial line
         self.draw()
+        dirty = False
+        last = time.ticks_ms()
         try:
             while BUTTON_FRONT.value():  # pulled up: 0 while pressed
+                now = time.ticks_ms()
                 if self.tick():
-                    self.draw()
-                time.sleep_ms(5)
+                    dirty = True
+                    last = now
+                elif dirty and time.ticks_diff(now, last) > QUIET_MS:
+                    self.draw()      # 40-80 ms: only once the commands stop
+                    dirty = False
+                time.sleep_ms(2)
         finally:
             sched.sleep_enabled = was
         while not BUTTON_FRONT.value():
