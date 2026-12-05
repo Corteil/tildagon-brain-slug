@@ -27,10 +27,10 @@ For when both badges are on the bench. Everything here is unverified; the API na
 
 ## Record results here
 
-- Measured VBUS at J8:
+- Measured VBUS at J8: not metered; J8's FUSB302 reports VBUSOK with the TiDAL attached (dev, 2026-12-05).
 - Mux polarity: low = J7 (device port), high = J8 (host port), as inferred (2026-12-05, badge 64e833).
 - Does J7 serial drop when the mux is high: yes. `egpio.ePin((2, 5)).on()` for 3 s: the badge left the Pi's USB and came back 3.0 s later on `.off()`.
-- Does the 2022 badge enumerate (VID/PID from the 2022 firmware):
+- Does the 2022 badge enumerate (VID/PID from the 2022 firmware): to the Pi as 16d0:1114 (CDC-ACM + HID); over J8 not yet (needs stage 3).
 - Anything that behaved differently from the README:
 
 ## Bench log 2026-12-05 (TiDAL only, not yet in J8)
@@ -60,3 +60,4 @@ Empty J8 on 64e833:
 - So J8 sees no 5.1 kohm on either CC pin from the TiDAL plug. Next: J8 with a known USB-C device on a C-to-C cable, and a meter on the TiDAL plug's CC pins to GND.
 - Known device: Tufty 2350 on a C-to-C cable in J8 of badge 7c4fad: attached at once. `pd.Host().connected()` True, VBUS_SW 1 (switched on by the firmware's attach handler), J8 FUSB302 Switches0 0xD8 (CC measure selected), Control2 0x04 (toggle stopped), Status0 0x82 (VBUSOK 1). The Tufty's charge LED is lit. J8 detection and 5 V work.
 - For comparison, J7's FUSB302 (I2C bus 7, 0x22) on 64e833 with the Pi attached: Switches0 0x07, Control2 0xA5, Status1A 0x28, Status0 0x81, `pd.Device().connected()` True.
+- **TiDAL straight into J8 of dev: attached.** `pd.Host().connected()` True, VBUS_SW 1 (firmware attach handler), Switches0 0xE4 (CC1 measured: the TiDAL's Rd is on CC1 this way round), Control2 0x04, Status0 0x82 (VBUSOK 1). USB_SEL stays 0, so dev stays on the Pi. Stage 1 (power and attach) and stage 2 (mux polarity) are done; next is stage 3 (custom firmware).
