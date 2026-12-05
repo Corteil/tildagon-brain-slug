@@ -136,12 +136,11 @@ class BrainSlug(TextApp):
         art.draw_icons(display, SMALL, *self.shown)
 
     def draw(self):
-        """Status boxes in the top corners, then the network, counts above the picture."""
+        """Top line: the status boxes. Below, above the picture: counts and last command."""
         self.draw_icons()
-        display.text(SMALL, "%-16s" % self.ssid, 0, 16, art.GREEN, BLACK)
-        display.text(SMALL, "%-16s" % ("pw " + PASSWORD), 0, 26, art.GREEN, BLACK)
         counts = "USB %d WIFI %d" % (self.count - self.udp, self.udp)
-        display.text(SMALL, "%-16s" % counts[:16], 0, 36, art.GREEN, BLACK)
+        display.text(SMALL, "%-16s" % counts[:16], 0, 20, art.GREEN, BLACK)
+        display.text(SMALL, "%-16s" % self.last[:16], 0, 32, art.GREEN, BLACK)
 
     def tick(self):
         """Read what has arrived; answer each whole line. True if anything was answered."""
