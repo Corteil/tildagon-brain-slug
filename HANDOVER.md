@@ -61,3 +61,10 @@ Empty J8 on 64e833:
 - Known device: Tufty 2350 on a C-to-C cable in J8 of badge 7c4fad: attached at once. `pd.Host().connected()` True, VBUS_SW 1 (switched on by the firmware's attach handler), J8 FUSB302 Switches0 0xD8 (CC measure selected), Control2 0x04 (toggle stopped), Status0 0x82 (VBUSOK 1). The Tufty's charge LED is lit. J8 detection and 5 V work.
 - For comparison, J7's FUSB302 (I2C bus 7, 0x22) on 64e833 with the Pi attached: Switches0 0x07, Control2 0xA5, Status1A 0x28, Status0 0x81, `pd.Device().connected()` True.
 - **TiDAL straight into J8 of dev: attached.** `pd.Host().connected()` True, VBUS_SW 1 (firmware attach handler), Switches0 0xE4 (CC1 measured: the TiDAL's Rd is on CC1 this way round), Control2 0x04, Status0 0x82 (VBUSOK 1). USB_SEL stays 0, so dev stays on the Pi. Stage 1 (power and attach) and stage 2 (mux polarity) are done; next is stage 3 (custom firmware).
+
+## Wi-Fi link, 2026-12-05 (stock badge 64e833 + TiDAL, no firmware change on either)
+
+- Brain Slug rev 6: landscape (turned 90 degrees from the TiDAL's rotation, put back on exit), 16x16 font; access point `BrainSlug-4DB1` (password `brainslug`, 192.168.4.1), UDP 5005, as well as USB serial.
+- **The TiDAL must cap its Wi-Fi power**: `tidal_helpers.esp_wifi_set_max_tx_power(20)` (5 dBm, setting `wifi_tx_power`), as the firmware's `wifi.connect()` does; above ~8 dBm it upsets the crystal and nothing it sends is heard. Without it the access point reports active but no one sees it. (The Pi's BCM43143 never saw it either way; the badge did.)
+- `tildagon/wifi_demo.py` on the stock badge: joined BrainSlug-4DB1; PING/ADD/ADD x 1/TICKS/BOGUS all right; 100 ADDs 0 bad, median 7.6 ms, p95 24.9, max 35.8.
+- USB on rev 5 at the same time: 200 ADDs 0 bad, median 5.5 ms.

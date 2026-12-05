@@ -8,6 +8,8 @@ from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
 import sys, time, uselect, network, socket, ubinascii
+import vga2_16x16
+import tidal_helpers, settings
 
 QUIET_MS = 250    # redraw the screen only after this long without a command
 PORT = 5005
@@ -40,6 +42,7 @@ class BrainSlug(TextApp):
     TITLE = "Brain Slug"
     BG = BLACK
     FG = GREEN
+    FONT = vga2_16x16        # landscape 240 x 135: 15 characters, 8 lines
 
     def on_start(self):
         super().on_start()
@@ -56,6 +59,10 @@ class BrainSlug(TextApp):
 
     def start_ap(self):
         self.ap.active(True)
+        # The TiDAL can't transmit above ~8 dBm (it upsets its crystal): cap it as the
+        # firmware's wifi.connect() does (20 = 5 dBm). Without this the network is
+        # up but nobody sees it (2026-12-05).
+        tidal_helpers.esp_wifi_set_max_tx_power(settings.get("wifi_tx_power", 20))
         self.ap.config(essid=self.ssid, password=PASSWORD, authmode=network.AUTH_WPA2_PSK)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind(("0.0.0.0", PORT))
@@ -73,6 +80,9 @@ class BrainSlug(TextApp):
         was = sched.sleep_enabled
         sched.sleep_enabled = False  # not set_sleep_enabled(): it prints on our serial line
         self.start_ap()
+        turned_from = self.get_rotation()
+        self.set_rotation((turned_from + 90) % 360, redraw=False)  # landscape
+        self.window.cls()
         self.draw()
         dirty = False
         last = time.ticks_ms()
@@ -89,6 +99,7 @@ class BrainSlug(TextApp):
         finally:
             sched.sleep_enabled = was
             self.stop_ap()
+            self.set_rotation(turned_from, redraw=False)
         while not BUTTON_FRONT.value():
             time.sleep_ms(10)        # wait for release so the launcher doesn't see it
         self.navigate_back()
@@ -97,9 +108,9 @@ class BrainSlug(TextApp):
         w = self.window
         w.println("USB + Wi-Fi", 0)
         w.println(self.ssid, 1)
-        w.println("Answered: %d" % self.count, 2)
-        w.println("over Wi-Fi: %d" % self.udp, 3)
-        w.println(self.last[:20], 4)
+        w.println("Answered %d" % self.count, 2)
+        w.println("  Wi-Fi %d" % self.udp, 3)
+        w.println(self.last[:15], 4)
 
     def tick(self):
         """Read what has arrived; answer each whole line. True if anything was answered."""
