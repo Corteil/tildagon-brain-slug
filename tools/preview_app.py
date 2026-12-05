@@ -74,7 +74,7 @@ a.status = {"essid": "BrainSlug-4DB1", "ping_ms": 6, "frame": 3000, "espnow": Tr
             "running": "ota_1", "spare": "ota_0", "ap": True, "stations": 0, "channel": 1}
 a.slug.kind, a.slug.link = "espnow", object()
 for sel, msg, name in ((0, "connected over espnow", "status.png"),
-                       (1, "dry run OK. CONFIRM again to write it to the TiDAL now", "status_long.png")):
+                       (1, "put .bin files in /sdcard/brainslug/firmware", "status_long.png")):
     a.sel = sel
     a.say(msg, appmod.GREEN)
     c = PilCtx(); a.draw(c); c.save_png(name)
