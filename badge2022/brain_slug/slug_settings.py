@@ -116,6 +116,7 @@ class SettingsScreen:
                 line = "PRESS TO FORGET "        # the second press forgets them
             y = TOP + 18 + STEP * i
             if i == self.sel:
+                display.fill_rect(0, y - 3, w, 14, green)   # a band taller than the letters
                 display.text(font, line, 0, y, BLACK, green)
             else:
                 display.text(font, line, 0, y, green, BLACK)
