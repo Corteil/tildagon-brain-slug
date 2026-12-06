@@ -140,6 +140,9 @@ class RockFieldApp(app.App):
         self.fps_at = time.ticks_ms()
         self.badge_rows = self.slug_rows = 0
         self.ready = False
+        self.job = None
+        self.strip_shown = None       # the strip's text on the screen now
+        self.band = None
 
     def turn(self, axis, a):
         """Turn the camera by a radians round its own axis (0 right: pitch, 1 down: yaw)."""
@@ -187,15 +190,15 @@ class RockFieldApp(app.App):
         return [int(v * 16384) for v in self.rot]
 
     # --- one picture ---
+    # Pipelined: start_job() fixes the next picture's view and asks the TiDAL for its
+    # rows at once; finish_job() (next update) does the badge's rows and collects the
+    # TiDAL's. So the TiDAL works while the badge paints the last picture.
 
-    def frame(self):
+    def start_job(self):
         cam = self.cam()
         x, y, z = (int(v) for v in self.pos)
         tms = time.ticks_diff(time.ticks_ms(), self.t0)
         count = COUNTS[self.count_i]
-        rays.make_field(SEED, count)
-        rays.set_frame(cam, x, y, z, tms)
-        self.last_frame = (cam, x, y, z, tms, count)   # (tests: the same picture again)
         split = self.split if (self.mode == 1 and self.slug.connected) else N
         post = None
         if split < N:
@@ -206,12 +209,19 @@ class RockFieldApp(app.App):
             except OSError as e:
                 self.tidal_failed(str(e))
                 split = N
+        self.job = (cam, x, y, z, tms, count, split, post)
+
+    def finish_job(self):
+        cam, x, y, z, tms, count, split, post = self.job
+        self.job = None
+        rays.make_field(SEED, count)
+        rays.set_frame(cam, x, y, z, tms)
+        self.last_frame = (cam, x, y, z, tms, count)   # (tests: the same picture again)
         t = time.ticks_ms()
         rays.render(memoryview(self.img)[:split * ROW_BYTES], 0, split)
         badge_ms = time.ticks_diff(time.ticks_ms(), t)
         self.badge_rows += split
         if post is not None:
-            waited = 0
             t = time.ticks_ms()
             reply = None
             while reply is None:
@@ -228,6 +238,7 @@ class RockFieldApp(app.App):
             else:
                 self.tidal_failed(reply[:30])
                 rays.render(memoryview(self.img)[split * ROW_BYTES:], split, N)
+                self.badge_rows += N - split
         to565(self.img, self.tex, self.lut)
         self.ready = True
 
@@ -322,9 +333,14 @@ class RockFieldApp(app.App):
                 now = time.ticks_ms()
                 dt = 0 if self.last is None else min(0.5, time.ticks_diff(now, self.last) / 1000)
                 self.last = now
-                self.fly(dt)
-                self.frame()
-                self.count_fps()
+                if self.job is not None:
+                    self.finish_job()
+                    self.count_fps()
+                if self.screen == "view":
+                    self.fly(dt)
+                    self.start_job()
+                    if not self.ready:          # the first picture: no waiting a frame
+                        self.finish_job()
         else:
             self.menu_key(self.read_keys(("UP", "DOWN", "CONFIRM", "CANCEL")))
 
@@ -388,6 +404,7 @@ class RockFieldApp(app.App):
         elif press == "MENU" or (press == "CANCEL" and self.speed_i == 0):
             self.screen = "menu"
             self.say("")
+            self.job = None
         elif press == "CANCEL":
             self.speed_i -= 1
 
@@ -400,6 +417,7 @@ class RockFieldApp(app.App):
     def draw(self, ctx):
         if self.screen == "menu" or not self.ready:
             self.draw_menu(ctx)
+            self.strip_shown = None
             return
         ctx.save()
         ctx.translate(-120, -120)
@@ -419,10 +437,27 @@ class RockFieldApp(app.App):
             self.say("needs firmware with the ctx.texture fix", BAD)
             self.draw_menu(ctx)
             return
-        ctx.rectangle(0, 0, N, N).fill()
+        # the picture everywhere but the strip along the bottom: the strip (32 ms of
+        # turned letters) is drawn only when its text changes, and the screen keeps it
+        band = self.band if self.strip_shown == self.message else None
+        if band:
+            r, pad, mid, h = band
+            ctx.begin_path()
+            ctx.rectangle(0, 0, N, N)
+            ctx.arc(N / 2, N / 2, (r + pad + 2) / CELL, mid - h, mid + h, 0)
+            ctx.arc(N / 2, N / 2, (r - pad) / CELL, mid + h, mid - h, 1)
+            ctx.close_path()
+            ctx.fill_rule = ctx.EVEN_ODD
+            ctx.fill()
+            ctx.fill_rule = ctx.WINDING
+        else:
+            ctx.rectangle(0, 0, N, N).fill()
         ctx.restore()
-        if self.message:
-            self.arc_text(ctx, self.message, self.message_rgb, r=113, backing=True)
+        if self.strip_shown != self.message:
+            self.band = None
+            if self.message:
+                self.arc_text(ctx, self.message, self.message_rgb, r=113, backing=True)
+            self.strip_shown = self.message
         # speed: a bar of dots top centre
         for k in range(1, len(SPEEDS)):
             ctx.rgb(*(GREEN if k <= self.speed_i else (0.25, 0.25, 0.25)))
@@ -478,6 +513,7 @@ class RockFieldApp(app.App):
             mid = -math.pi / 2 if top else math.pi / 2
             h = half + 5 / r
             pad = 121 - r
+            self.band = (r, pad, mid, h)  # (the picture leaves this ring alone)
             try:
                 ctx.rgb(0, 0, 0).begin_path()
                 ctx.arc(0, 0, r + pad, mid - h, mid + h, 0)

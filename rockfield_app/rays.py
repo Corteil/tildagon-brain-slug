@@ -36,7 +36,7 @@ MAX_VIS = 48
 LOADED_AT = time.ticks_ms() if hasattr(time, "ticks_ms") else 0
 
 # a direction per cell (camera space, 16384 = 1), worked out once
-DIRS = array("h", [0] * (N * N * 3))
+DIRS = array("h", bytes(N * N * 3 * 2))        # (no 76 KB list on the way)
 for _r in range(N):
     for _c in range(N):
         _x, _y = _c - N / 2 + 0.5, _r - N / 2 + 0.5

@@ -84,8 +84,11 @@ class Ctx:
     def rotate(self, a): pass
     def translate(self, x, y): pass
     def scale(self, x, y): pass
+    EVEN_ODD, WINDING = 1, 0
+    fill_rule = 0
     def begin_path(self): return self
-    def arc(self, *a): return self
+    def close_path(self): return self
+    def arc(self, *a): self.arcs = getattr(self, "arcs", 0) + 1; return self
     def texture(self, buf, fmt, w, h, stride, *eid):
         if self.old_firmware and eid:
             raise TypeError("function expected at most 6 arguments, got 7")
