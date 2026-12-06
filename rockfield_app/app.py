@@ -9,7 +9,7 @@ Menu (UP/DOWN, CONFIRM):
                              top ones; the split moves so both finish together
   Rocks  60 / 120 / 200
   Exit
-Flying: UP/DOWN pitch, LEFT/RIGHT turn (held), CONFIRM faster, CANCEL (F) slower (from a
+Flying: UP/DOWN pitch (UP nose down, as a plane), LEFT/RIGHT turn (held), CONFIRM faster, CANCEL (F) slower (from a
 stop: back to the menu); hold CANCEL to go straight back to the menu. Frames a second
 and each side's share show along the bottom.
 
@@ -173,10 +173,10 @@ class RockFieldApp(app.App):
         b = self.buttons
         g = lambda n: b.get(BUTTON_TYPES[n])
         a = TURN * dt
-        if g("UP"):
-            self.turn(0, a)
-        if g("DOWN"):
+        if g("UP"):                    # nose down, as a plane's stick
             self.turn(0, -a)
+        if g("DOWN"):
+            self.turn(0, a)
         if g("LEFT"):
             self.turn(1, a)
         if g("RIGHT"):
