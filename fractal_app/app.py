@@ -1,4 +1,5 @@
-"""Brain Slug Fractal: Mandelbrot and Julia sets on the Tildagon, worked out by the badge
+"""Brain Slug Fractal: Mandelbrot and Julia sets (and the Koch snowflake, Sierpinski
+triangle and Cantor set) on the Tildagon, worked out by the badge
 alone or by the badge and a TiDAL (Brain Slug) together.
 
 Menu (UP/DOWN, CONFIRM):
@@ -7,7 +8,7 @@ Menu (UP/DOWN, CONFIRM):
          BADGE + BRAIN SLUG  the badge works down from the top while the TiDAL works up
                              from the bottom (RUN fractal, a script this app puts on the
                              TiDAL); where they meet shows each one's share
-  Fractal MANDELBROT / JULIA
+  Fractal MANDELBROT / JULIA / KOCH / SIERPINSKI / CANTOR (CONFIRM: the next one)
   Exit
 Picture: UP/DOWN/LEFT/RIGHT pan, CONFIRM zooms in, CANCEL (F) zooms out (at full size:
 back to the menu); hold CANCEL to go straight back to the menu. When a picture is done, the time it took and the shares show at the bottom.
@@ -33,7 +34,9 @@ ROW_BYTES = N // 2                # two cells a byte
 BAND = 4                          # rows the TiDAL works out per request
 WORK_MS = 50                      # time worked out per frame
 JULIA_C = (-0.8, 0.156)
-VIEWS = {fractal.MANDEL: (-0.6, 0.0, 3.0), fractal.JULIA: (0.0, 0.0, 3.2)}   # centre, width
+VIEWS = {fractal.MANDEL: (-0.6, 0.0, 3.0), fractal.JULIA: (0.0, 0.0, 3.2),    # centre, width
+         fractal.KOCH: (0.0, 0.0, 2.6), fractal.SIERPINSKI: (0.0, 0.333, 2.8),
+         fractal.CANTOR: (0.0, 0.0, 3.2)}
 TIDAL_MHZ = 240                   # the TiDAL's clock while connected (it runs at 160)
 HOLD_MS = 600                     # CANCEL held this long: back to the menu
 MAX_LEVEL = 8                     # zoom x256: a cell is then ~1/16384 (fixed point limit)
@@ -44,7 +47,7 @@ MUTED = (0.6, 0.6, 0.66)
 BAD = (1.0, 0.35, 0.3)
 WARN = (1.0, 0.75, 0.15)
 MODES = ("BADGE", "BADGE + BRAIN SLUG")
-KINDS = ("MANDELBROT", "JULIA")
+KINDS = ("MANDELBROT", "JULIA", "KOCH", "SIERPINSKI", "CANTOR")   # fractal.MANDEL ... CANTOR
 
 
 def palette():
@@ -306,7 +309,7 @@ class FractalApp(app.App):
                     self.disconnect()
                 self.say("")
             elif self.sel == 2:
-                self.kind = 1 - self.kind
+                self.kind = (self.kind + 1) % len(KINDS)
                 self.reset_view()
             else:
                 self.exit()

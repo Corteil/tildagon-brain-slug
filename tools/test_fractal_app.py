@@ -178,6 +178,31 @@ frame(a, ctx, "DOWN"); frame(a, ctx, "DOWN"); frame(a, ctx, "CONFIRM")    # Juli
 assert a.kind == fractal.JULIA
 frame(a, ctx, "UP"); frame(a, ctx, "UP"); frame(a, ctx, "CONFIRM")
 j = render(a, ctx); assert a.img == expected(a) and j["slug_rows"] > 0
+
+# the shapes: each one a menu press on, shared with the TiDAL like the sets
+def cell(kind, gx, gy, step=355):
+    out = bytearray(1)
+    fractal.rows(out, kind, int(gx * 16384), int(gy * 16384), step, 2, 1, 64)
+    return out[0] & 15
+assert cell(fractal.KOCH, 0, 0) == 6 and cell(fractal.KOCH, 0, 0.777) == 7      # triangle, bump
+assert cell(fractal.KOCH, -0.667, 0.6) == 8 and cell(fractal.KOCH, 0, 1.3) == 0  # level 2, outside
+assert cell(fractal.KOCH, -0.673, -0.389) == 7 and cell(fractal.KOCH, 0.673, -0.389) == 7  # all 3 sides
+assert cell(fractal.SIERPINSKI, 0, -0.95) == 12 and cell(fractal.SIERPINSKI, 0, 0.3) == 1  # rim, middle hole
+assert cell(fractal.SIERPINSKI, 0, -1.1) == 0 and cell(fractal.SIERPINSKI, -0.577, 0.8) == 2   # above; the bottom-left hole
+assert cell(fractal.CANTOR, 0, -0.95) == 4 and cell(fractal.CANTOR, 0, -0.75) == 0       # bar 0; bar 1's gap
+assert cell(fractal.CANTOR, -1.0, -0.75) == 5 and cell(fractal.CANTOR, 0, -0.85) == 0    # bar 1; between bars
+for kind in (fractal.KOCH, fractal.SIERPINSKI, fractal.CANTOR):
+    frame(a, ctx, "CANCEL"); frame(a, ctx, "DOWN"); frame(a, ctx, "DOWN"); frame(a, ctx, "CONFIRM")
+    assert a.kind == kind, (a.kind, kind)
+    frame(a, ctx, "UP"); frame(a, ctx, "UP"); frame(a, ctx, "CONFIRM")
+    j = render(a, ctx); assert a.img == expected(a) and j["slug_rows"] > 0, kind
+    assert len(set(a.img)) > 3, kind                   # a picture, not one colour
+frame(a, ctx, "CANCEL"); frame(a, ctx, "DOWN"); frame(a, ctx, "DOWN"); frame(a, ctx, "CONFIRM")
+assert a.kind == fractal.MANDEL                        # round to the start
+frame(a, ctx, "CONFIRM"); frame(a, ctx, "UP"); frame(a, ctx, "UP")
+frame(a, ctx, "CONFIRM")                               # back to JULIA, the picture the rest expects
+assert a.kind == fractal.JULIA and a.screen == "view"
+j = render(a, ctx); assert a.img == expected(a)
 if im is not None and out_dir:
     bg = Image.new("RGB", (240, 240), (40, 40, 40)); bg.paste(im, (0, 0), mask)
     bg.resize((360, 360)).save(os.path.join(out_dir, "julia_shared.png"))
