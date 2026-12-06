@@ -70,6 +70,12 @@ class Ctx:                    # records, and paints into a PIL image when asked
     def rgb(self, r, g, b): self.c = (int(r * 255), int(g * 255), int(b * 255)); return self
     def rectangle(self, x, y, w, h): self.r = (x, y, w, h); return self
     def fill(self):
+        if getattr(self, "path", None):
+            if self.im is not None:
+                from PIL import ImageDraw
+                ImageDraw.Draw(self.im).polygon(self.path, fill=self.c)
+            self.path = None
+            return self
         self.rects += 1
         if self.im is not None:
             x, y, w, h = self.r
@@ -83,6 +89,13 @@ class Ctx:                    # records, and paints into a PIL image when asked
     def save(self): pass
     def restore(self): pass
     def rotate(self, a): pass
+    def begin_path(self): self.path = []; return self
+    def arc(self, x, y, r, a0, a1, d):
+        n = 24
+        for k in range(n + 1):
+            a = a0 + (a1 - a0) * k / n
+            self.path.append((x + 120 + r * math.cos(a), y + 120 + r * math.sin(a)))
+        return self
 
 def frame(a, ctx, *keys):
     """A press: keys down for one frame, then up for one (latched as on the badge)."""
