@@ -49,38 +49,35 @@ MODES = ("BADGE", "BADGE + BRAIN SLUG")
 
 
 def palette():
-    """16 colours as byte-swapped RGB565: 0 sky, 1 star, 2..15 rock, dark to light."""
-    # sky is RGB565 0x0821, not 0: ctx draws a pure black texture pixel as see-through,
-    # which left the menu showing through the sky and old rock pixels as tails
-    cols = [(8, 4, 8), (255, 255, 255)]
+    """16 colours as RGBA8 words (r, g, b, 255 in memory): 0 sky, 1 star, 2..15 rock."""
+    # RGBA, not RGB565: ctx reads an RGB565 texture wrongly (measured off-screen on
+    # dev: black see-through, mid grey nearly white, dark colours half see-through),
+    # which left the menu fading behind the rocks and old rock pixels as tails
+    cols = [(0, 0, 0), (255, 255, 255)]
     for i in range(14):
         t = i / 13
         cols.append((int(28 + 210 * t), int(24 + 190 * t), int(22 + 160 * t)))
-    out = []
-    for r, g, b in cols:
-        c = (r >> 3) << 11 | (g >> 2) << 5 | (b >> 3)
-        out.append(((c & 255) << 8) | (c >> 8))
-    return out
+    return [r | g << 8 | b << 16 | 255 << 24 for r, g, b in cols]
 
 
-SRC565 = """
+SRCRGBA = """
 @VIPER
-def to565(img, tex, lut) -> int:
+def to_rgba(img, tex, lut) -> int:
     s = ptr8(img)
-    d = ptr16(tex)
-    l = ptr16(lut)
+    d = ptr32(tex)
+    l = ptr32(lut)
     for i in range(6400):
         d[i] = l[(s[i >> 1] >> ((i & 1) << 2)) & 15]
     return 0
 """
 try:
     import micropython
-    exec(SRC565.replace("@VIPER", "@micropython.viper"))
+    exec(SRCRGBA.replace("@VIPER", "@micropython.viper"))
 except Exception:
-    def to565(img, tex, lut):
+    def to_rgba(img, tex, lut):
         for i in range(N * N):
             v = lut[(img[i >> 1] >> ((i & 1) << 2)) & 15]
-            tex[2 * i], tex[2 * i + 1] = v & 255, v >> 8
+            tex[4 * i:4 * i + 4] = v.to_bytes(4, "little")
         return 0
 
 
@@ -116,10 +113,10 @@ class RockFieldApp(app.App):
         self.message, self.message_rgb = "", MUTED
         self.pending_start = 0
         self.img = bytearray(N * ROW_BYTES)
-        self.tex = bytearray(N * N * 2)
+        self.tex = bytearray(N * N * 4)
         try:
             from array import array
-            self.lut = array("H", palette())
+            self.lut = array("I", palette())
         except ImportError:
             self.lut = palette()
         self.tidal_was_mhz = None
@@ -241,7 +238,7 @@ class RockFieldApp(app.App):
                 self.tidal_failed(reply[:30])
                 rays.render(memoryview(self.img)[split * ROW_BYTES:], split, N)
                 self.badge_rows += N - split
-        to565(self.img, self.tex, self.lut)
+        to_rgba(self.img, self.tex, self.lut)
         self.ready = True
 
     def balance(self, split, badge_ms, waited):
@@ -431,7 +428,7 @@ class RockFieldApp(app.App):
         try:
             # the name makes ctx update one texture in place; firmware without the fix
             # takes no name and says so with a TypeError (instead of its crash)
-            ctx.texture(self.tex, ctx.RGB565_BYTESWAPPED, N, N, N * 2, "!rockfield")
+            ctx.texture(self.tex, ctx.RGBA8, N, N, N * 4, "!rockfield")
         except TypeError:
             ctx.restore()
             self.no_texture = True

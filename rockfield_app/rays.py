@@ -387,7 +387,11 @@ def _render(out, r0: int, r1: int, nvis: int) -> int:
                 w1 = (c1 * d0 + c4 * d1 + c7 * d2) >> 22
                 w2 = (c2 * d0 + c5 * d1 + c8 * d2) >> 22
                 key = (w0 + 64) + ((w1 + 64) << 7) + ((w2 + 64) << 14)
-                h = (key * 997) ^ (key >> 5)
+                # mixed well (a plain multiply put the stars in lines and arcs); every
+                # product stays under 2**31, so viper and plain Python agree
+                h = ((key ^ (key >> 9)) * 997) & 1048575
+                h = ((h ^ (h >> 10)) * 991) & 1048575
+                h = h ^ (h >> 8)
                 if (h & 511) == 0:
                     shade = 1
             if i & 1:

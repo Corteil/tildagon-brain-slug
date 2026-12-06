@@ -71,6 +71,7 @@ N = appmod.N
 class Ctx:
     CENTER = MIDDLE = 0
     RGB565_BYTESWAPPED = 7
+    RGBA8 = 5
     old_firmware = False
     def __init__(self): self.font_size = 16; self.textures = 0
     def rgb(self, r, g, b): return self
@@ -92,7 +93,7 @@ class Ctx:
     def texture(self, buf, fmt, w, h, stride, *eid):
         if self.old_firmware and eid:
             raise TypeError("function expected at most 6 arguments, got 7")
-        assert len(buf) == w * h * 2 and stride == w * 2 and eid == ("!rockfield",)
+        assert len(buf) == w * h * 4 and stride == w * 4 and fmt == self.RGBA8 and eid == ("!rockfield",)
         self.textures += 1; self.last = bytes(buf)
         return self
 
@@ -176,11 +177,9 @@ if out_dir:
     from PIL import Image
     im = Image.new("RGB", (N, N))
     for i in range(N * N):
-        v = int.from_bytes(ctx.last[2 * i:2 * i + 2], "little")
-        c = ((v & 255) << 8) | (v >> 8)
-        im.putpixel((i % N, i // N), ((c >> 11) << 3, ((c >> 5) & 63) << 2, (c & 31) << 3))
+        im.putpixel((i % N, i // N), tuple(ctx.last[4 * i:4 * i + 3]))
     im.resize((240, 240)).save(os.path.join(out_dir, "rockfield.png"))
-# ctx draws a texture pixel of pure black (0) as see-through: no colour may be 0
-assert 0 not in appmod.palette()
+# every colour fully opaque (ctx drew dark RGB565 pixels see-through)
+assert all(c >> 24 == 255 for c in appmod.palette())
 
 print("rock field app tests pass")
