@@ -64,6 +64,7 @@ for _c in range(SPINS):
 KM = array("i", [0] * (SPINS * 9))       # camera x spin per class
 CAMW = array("i", [0] * 9)                # the camera rows (for the stars)
 VIS = array("i", [0] * (MAX_VIS * VIS_INTS))
+SCR = array("i", [0] * 4)                 # _march -> _shade
 LIGHT = (-0.45, -0.55, -0.70)             # towards the light: up, left, behind the camera
 POS = array("h")
 KIND = bytearray()
@@ -159,23 +160,182 @@ def set_frame(cam, x, y, z, tms):
 
 
 SRC = """
+# Small functions on purpose, each loop body short: MicroPython 1.18's viper (the
+# TiDAL) got one big function wrong (loops that quit after a row, then a crash), and a
+# sum of products of array reads wrong; so array values go into locals before sums.
+# SCR passes the hit's direction in the rock's frame from _march to _shade.
+
 @VIPER
-def _render(out, r0: int, r1: int, nvis: int) -> int:
-    o = ptr8(out)
+def _march(b: int, k: int, t: int, tend: int) -> int:
     vis = ptr32(VIS)
     dirs = ptr16(DIRS)
     sn = ptr8(SINT)
     wv = ptr32(WAVES)
     km = ptr32(KM)
+    scr = ptr32(SCR)
+    d0 = dirs[k]
+    d1 = dirs[k + 1]
+    d2 = dirs[k + 2]
+    if d0 > 32767:
+        d0 -= 65536
+    if d1 > 32767:
+        d1 -= 65536
+    cx = vis[b]
+    cy = vis[b + 1]
+    cz = vis[b + 2]
+    R = vis[b + 3]
+    cls = vis[b + 10]
+    seed = vis[b + 11]
+    kb = cls * 9
+    k0 = km[kb]
+    k1 = km[kb + 1]
+    k2 = km[kb + 2]
+    k3 = km[kb + 3]
+    k4 = km[kb + 4]
+    k5 = km[kb + 5]
+    k6 = km[kb + 6]
+    k7 = km[kb + 7]
+    k8 = km[kb + 8]
+    wb = cls * 15
+    ax = wv[wb]
+    ay = wv[wb + 1]
+    az = wv[wb + 2]
+    aa = wv[wb + 3]
+    ap = wv[wb + 4] + seed
+    bx = wv[wb + 5]
+    by = wv[wb + 6]
+    bz = wv[wb + 7]
+    ba = wv[wb + 8]
+    bp = wv[wb + 9] + seed
+    ex = wv[wb + 10]
+    ey = wv[wb + 11]
+    ez = wv[wb + 12]
+    ea = wv[wb + 13]
+    ep = wv[wb + 14] + seed
+    dist = R
+    steps = 0
+    while t < tend and steps < 32:
+        q0 = ((d0 * t) >> 14) - cx
+        q1 = ((d1 * t) >> 14) - cy
+        q2 = ((d2 * t) >> 14) - cz
+        n2 = q0 * q0 + q1 * q1 + q2 * q2
+        if dist < 1:
+            dist = 1
+        dist = (dist + n2 // dist) >> 1
+        dist = (dist + n2 // dist) >> 1
+        dist = (dist + n2 // dist) >> 1
+        if dist < 1:
+            dist = 1
+        u0 = (q0 << 14) // dist
+        u1 = (q1 << 14) // dist
+        u2 = (q2 << 14) // dist
+        l0 = (k0 * u0 + k3 * u1 + k6 * u2) >> 14
+        l1 = (k1 * u0 + k4 * u1 + k7 * u2) >> 14
+        l2 = (k2 * u0 + k5 * u1 + k8 * u2) >> 14
+        sa = sn[(((l0 * ax + l1 * ay + l2 * az) >> 14) + ap) & 255]
+        sb = sn[(((l0 * bx + l1 * by + l2 * bz) >> 14) + bp) & 255]
+        se = sn[(((l0 * ex + l1 * ey + l2 * ez) >> 14) + ep) & 255]
+        sdf = dist - R - ((R * (aa * (sa - 128) + ba * (sb - 128) + ea * (se - 128))) >> 10)
+        if sdf < 3:
+            scr[0] = l0
+            scr[1] = l1
+            scr[2] = l2
+            return t
+        if sdf > 4:
+            t += (sdf * 3) >> 2
+        else:
+            t += 3
+        steps += 1
+    return 0
+
+@VIPER
+def _shade(b: int, t: int) -> int:
+    vis = ptr32(VIS)
+    sn = ptr8(SINT)
+    wv = ptr32(WAVES)
+    scr = ptr32(SCR)
+    l0 = scr[0]
+    l1 = scr[1]
+    l2 = scr[2]
+    cls = vis[b + 10]
+    seed = vis[b + 11]
+    wb = cls * 15
+    ax = wv[wb]
+    ay = wv[wb + 1]
+    az = wv[wb + 2]
+    aa = wv[wb + 3]
+    ap = wv[wb + 4] + seed
+    bx = wv[wb + 5]
+    by = wv[wb + 6]
+    bz = wv[wb + 7]
+    ba = wv[wb + 8]
+    bp = wv[wb + 9] + seed
+    ex = wv[wb + 10]
+    ey = wv[wb + 11]
+    ez = wv[wb + 12]
+    ea = wv[wb + 13]
+    ep = wv[wb + 14] + seed
+    # the waves' slope tilts the surface
+    ca = sn[(((l0 * ax + l1 * ay + l2 * az) >> 14) + ap + 64) & 255]
+    cb = sn[(((l0 * bx + l1 * by + l2 * bz) >> 14) + bp + 64) & 255]
+    ce = sn[(((l0 * ex + l1 * ey + l2 * ez) >> 14) + ep + 64) & 255]
+    ga = aa * (ca - 128)
+    gb = ba * (cb - 128)
+    ge = ea * (ce - 128)
+    g0 = ga * ax + gb * bx + ge * ex
+    g1 = ga * ay + gb * by + ge * ey
+    g2 = ga * az + gb * bz + ge * ez
+    n0 = (l0 - ((g0 * 402) >> 10)) >> 2
+    n1 = (l1 - ((g1 * 402) >> 10)) >> 2
+    n2 = (l2 - ((g2 * 402) >> 10)) >> 2
+    nn = n0 * n0 + n1 * n1 + n2 * n2
+    nl = 4096
+    nl = (nl + nn // nl) >> 1
+    nl = (nl + nn // nl) >> 1
+    nl = (nl + nn // nl) >> 1
+    nl = (nl + nn // nl) >> 1
+    if nl < 1:
+        nl = 1
+    lx = vis[b + 12]
+    ly = vis[b + 13]
+    lz = vis[b + 14]
+    lam = (n0 * lx + n1 * ly + n2 * lz) // nl
+    if lam < 0:
+        lam = 0
+    light = 2400 + ((lam * 13) >> 4)          # ambient + diffuse, 16384 = 1
+    if t >= 4000:
+        return 2
+    light = light * (4000 - t) // 4000        # fog
+    sh = 2 + ((light * 14) >> 14)
+    if sh > 15:
+        sh = 15
+    return sh
+
+@VIPER
+def _render(out, r0: int, r1: int, nvis: int) -> int:
+    o = ptr8(out)
+    vis = ptr32(VIS)
+    dirs = ptr16(DIRS)
     cw = ptr32(CAMW)
+    c0 = cw[0]
+    c1 = cw[1]
+    c2 = cw[2]
+    c3 = cw[3]
+    c4 = cw[4]
+    c5 = cw[5]
+    c6 = cw[6]
+    c7 = cw[7]
+    c8 = cw[8]
     i = 0
-    for r in range(r0, r1):
-        for col in range(80):
+    r = r0
+    while r < r1:
+        col = 0
+        while col < 80:
             k = (r * 80 + col) * 3
             d0 = dirs[k]
             d1 = dirs[k + 1]
             d2 = dirs[k + 2]
-            if d0 > 32767:                    # ptr16 reads unsigned
+            if d0 > 32767:
                 d0 -= 65536
             if d1 > 32767:
                 d1 -= 65536
@@ -185,16 +345,21 @@ def _render(out, r0: int, r1: int, nvis: int) -> int:
             while v < nvis:
                 b = v * 16
                 v += 1
-                if col < vis[b + 6] or col > vis[b + 7] or r < vis[b + 8] or r > vis[b + 9]:
+                bx0 = vis[b + 6]
+                bx1 = vis[b + 7]
+                by0 = vis[b + 8]
+                by1 = vis[b + 9]
+                if col < bx0 or col > bx1 or r < by0 or r > by1:
                     continue
                 cx = vis[b]
                 cy = vis[b + 1]
                 cz = vis[b + 2]
+                cc = vis[b + 5]
                 bb = (d0 * cx + d1 * cy + d2 * cz) >> 14
-                disc = bb * bb - vis[b + 5]
+                disc = bb * bb - cc
                 if disc < 0:
                     continue
-                s = 0                         # square root of disc, bit by bit
+                s = 0                     # square root of disc, bit by bit
                 bit = 1 << 28
                 while bit > disc:
                     bit >>= 2
@@ -213,99 +378,26 @@ def _render(out, r0: int, r1: int, nvis: int) -> int:
                     tend = best
                 if t < 40:
                     t = 40
-                R = vis[b + 3]
-                kb = vis[b + 10] * 9
-                wb = vis[b + 10] * 15
-                seed = vis[b + 11]
-                dist = R
-                hit = 0
-                steps = 0
-                l0 = 0
-                l1 = 0
-                l2 = 0
-                while t < tend and steps < 32:
-                    q0 = ((d0 * t) >> 14) - cx
-                    q1 = ((d1 * t) >> 14) - cy
-                    q2 = ((d2 * t) >> 14) - cz
-                    n2 = q0 * q0 + q1 * q1 + q2 * q2
-                    if dist < 1:
-                        dist = 1
-                    dist = (dist + n2 // dist) >> 1
-                    dist = (dist + n2 // dist) >> 1
-                    dist = (dist + n2 // dist) >> 1
-                    if dist < 1:
-                        dist = 1
-                    u0 = (q0 << 14) // dist
-                    u1 = (q1 << 14) // dist
-                    u2 = (q2 << 14) // dist
-                    l0 = (km[kb] * u0 + km[kb + 3] * u1 + km[kb + 6] * u2) >> 14
-                    l1 = (km[kb + 1] * u0 + km[kb + 4] * u1 + km[kb + 7] * u2) >> 14
-                    l2 = (km[kb + 2] * u0 + km[kb + 5] * u1 + km[kb + 8] * u2) >> 14
-                    bump = 0
-                    w = 0
-                    while w < 3:
-                        x = wb + w * 5
-                        idx = ((l0 * wv[x] + l1 * wv[x + 1] + l2 * wv[x + 2]) >> 14) + wv[x + 4] + seed
-                        bump += wv[x + 3] * (int(sn[idx & 255]) - 128)
-                        w += 1
-                    sdf = dist - R - ((R * bump) >> 10)
-                    if sdf < 3:
-                        hit = 1
-                        break
-                    if sdf > 4:
-                        t += (sdf * 3) >> 2
-                    else:
-                        t += 3
-                    steps += 1
+                hit = int(_march(b, k, t, tend))
                 if hit:
-                    best = t
-                    g0 = 0
-                    g1 = 0
-                    g2 = 0
-                    w = 0
-                    while w < 3:                  # the waves' slope: the surface's tilt
-                        x = wb + w * 5
-                        idx = ((l0 * wv[x] + l1 * wv[x + 1] + l2 * wv[x + 2]) >> 14) + wv[x + 4] + seed
-                        cs = wv[x + 3] * (int(sn[(idx + 64) & 255]) - 128)
-                        g0 += cs * wv[x]
-                        g1 += cs * wv[x + 1]
-                        g2 += cs * wv[x + 2]
-                        w += 1
-                    n0 = (l0 - ((g0 * 402) >> 10)) >> 2
-                    n1 = (l1 - ((g1 * 402) >> 10)) >> 2
-                    n2 = (l2 - ((g2 * 402) >> 10)) >> 2
-                    nn = n0 * n0 + n1 * n1 + n2 * n2
-                    nl = 4096
-                    nl = (nl + nn // nl) >> 1
-                    nl = (nl + nn // nl) >> 1
-                    nl = (nl + nn // nl) >> 1
-                    nl = (nl + nn // nl) >> 1
-                    if nl < 1:
-                        nl = 1
-                    lam = (n0 * vis[b + 12] + n1 * vis[b + 13] + n2 * vis[b + 14]) // nl
-                    if lam < 0:
-                        lam = 0
-                    light = 2400 + ((lam * 13) >> 4)          # ambient + diffuse, 16384 = 1
-                    if t < 4000:
-                        light = light * (4000 - t) // 4000    # fog
-                    else:
-                        light = 0
-                    shade = 2 + ((light * 14) >> 14)
-                    if shade > 15:
-                        shade = 15
-            if shade == 0:                        # sky: a star where the world says so
-                w0 = (cw[0] * d0 + cw[3] * d1 + cw[6] * d2) >> 22
-                w1 = (cw[1] * d0 + cw[4] * d1 + cw[7] * d2) >> 22
-                w2 = (cw[2] * d0 + cw[5] * d1 + cw[8] * d2) >> 22
+                    best = hit
+                    shade = int(_shade(b, hit))
+            if shade == 0:                # sky: a star where the world says so
+                w0 = (c0 * d0 + c3 * d1 + c6 * d2) >> 22
+                w1 = (c1 * d0 + c4 * d1 + c7 * d2) >> 22
+                w2 = (c2 * d0 + c5 * d1 + c8 * d2) >> 22
                 key = (w0 + 64) + ((w1 + 64) << 7) + ((w2 + 64) << 14)
                 h = (key * 997) ^ (key >> 5)
                 if (h & 511) == 0:
                     shade = 1
             if i & 1:
-                o[i >> 1] = o[i >> 1] | (shade << 4)
+                lo = o[i >> 1]
+                o[i >> 1] = lo | (shade << 4)
             else:
                 o[i >> 1] = shade
             i += 1
+            col += 1
+        r += 1
     return i
 """
 try:
