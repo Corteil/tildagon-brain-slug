@@ -374,7 +374,7 @@ class FractalApp(app.App):
                 first, last = CHORDS[min(j["meet"], N - 1)]
                 ctx.rgb(*GREEN).rectangle(first * CELL - 120, y - 1, 8, 2).fill()
                 ctx.rgb(*GREEN).rectangle(last * CELL - 128, y - 1, 8, 2).fill()
-            self.arc_text(ctx, self.message, self.message_rgb, backing=True)
+            self.arc_text(ctx, self.message, self.message_rgb, r=110, backing=True)
             self.shown_summary = True
 
     def draw_row(self, ctx, r):
@@ -446,11 +446,11 @@ class FractalApp(app.App):
         if backing and s:
             # a ring piece around the text: angles from +x, clockwise (y points down)
             mid = -math.pi / 2 if top else math.pi / 2
-            h = half + 6 / r
-            pad = size * 0.75
+            h = half + 5 / r
+            pad = size * 0.6             # band centred on the text's middle line
             try:
                 ctx.rgb(0, 0, 0).begin_path()
-                ctx.arc(0, 0, 121, mid - h, mid + h, 0)    # out to the screen's edge
+                ctx.arc(0, 0, r + pad, mid - h, mid + h, 0)
                 ctx.arc(0, 0, r - pad, mid + h, mid - h, 1)
                 ctx.fill()
             except Exception:
