@@ -117,6 +117,7 @@ frame(a, ctx, "DOWN"); frame(a, ctx, "CONFIRM")   # Mode -> BADGE + BRAIN SLUG
 assert a.mode == 1
 frame(a, ctx, "UP"); frame(a, ctx, "CONFIRM"); frame(a, ctx); frame(a, ctx)   # Start: connects
 assert a.slug.connected and a.slug.installed == 1 and a.screen == "view", a.message
+assert a.tidal_was_mhz is None             # the PC has no clock to set: nothing to undo
 j = render(a, ctx)
 assert a.img == expected(a), "shared picture differs"
 assert j["slug_rows"] > 0 and j["badge_rows"] > 0 and j["slug_rows"] + j["badge_rows"] == appmod.N, (j["badge_rows"], j["slug_rows"])

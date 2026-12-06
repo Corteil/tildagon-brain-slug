@@ -34,6 +34,7 @@ BAND = 4                          # rows the TiDAL works out per request
 WORK_MS = 50                      # time worked out per frame
 JULIA_C = (-0.8, 0.156)
 VIEWS = {fractal.MANDEL: (-0.6, 0.0, 3.0), fractal.JULIA: (0.0, 0.0, 3.2)}   # centre, width
+TIDAL_MHZ = 240                   # the TiDAL's clock while connected (it runs at 160)
 MAX_LEVEL = 8                     # zoom x256: a cell is then ~1/16384 (fixed point limit)
 
 GREEN = (0.2, 0.95, 0.4)
@@ -99,6 +100,7 @@ class FractalApp(app.App):
         self.job = None
         self.redraw_all = True
         self.last_draw = None
+        self.tidal_was_mhz = None     # to put the TiDAL's clock back
 
     # --- view ---
 
@@ -218,6 +220,9 @@ class FractalApp(app.App):
             info = self.slug.run("fractal", "INFO") or ""
             if not info.startswith("OK viper"):
                 raise OSError(info or "no reply")
+            was = self.slug.run("fractal", "FREQ", TIDAL_MHZ) or ""
+            if was.startswith("OK ") and was[3:] != str(TIDAL_MHZ):
+                self.tidal_was_mhz = was[3:]
             return True
         except Exception as e:
             self.slug.close()
@@ -264,7 +269,7 @@ class FractalApp(app.App):
             elif self.sel == 1:
                 self.mode = 1 - self.mode
                 if self.mode == 0:
-                    self.slug.close()
+                    self.disconnect()
                 self.say("")
             elif self.sel == 2:
                 self.kind = 1 - self.kind
@@ -305,8 +310,18 @@ class FractalApp(app.App):
         self.say("")
         self.start_render()
 
-    def exit(self):
+    def disconnect(self):
+        """Leave the TiDAL as it was (its clock), then let go of the link."""
+        if self.slug.connected and self.tidal_was_mhz:
+            try:
+                self.slug.run("fractal", "FREQ", self.tidal_was_mhz)
+            except Exception:
+                pass
+        self.tidal_was_mhz = None
         self.slug.close()
+
+    def exit(self):
+        self.disconnect()
         self.minimise()
 
     # --- drawing ---

@@ -2,7 +2,9 @@
 # is a module of the badge app (Tildagon, MicroPython 1.28) and a Brain Slug script on
 # the TiDAL (1.18): the app copies it to the TiDAL's scripts/ and sends
 #   RUN fractal kind x0 y0 step w h iters [jx jy]   ->  OK <base64 of the packed rows>
-#   RUN fractal INFO                                ->  OK viper 1 frac 14 mhz 240
+#   RUN fractal INFO                                ->  OK viper 1 frac 14 mhz 160 ...
+#   RUN fractal FREQ <mhz>                          ->  OK <the MHz it was>: the clock
+#                                                       (the app: 240 while it runs)
 #
 #   rows(out, kind, x0, y0, step, w, h, iters, jx, jy)
 #
@@ -18,9 +20,15 @@ except ImportError:
     import binascii as ubinascii
 try:
     import machine
-    MHZ = machine.freq() // 1000000
-except Exception:
-    MHZ = 0
+except ImportError:
+    machine = None
+
+
+def freq_mhz():
+    try:
+        return machine.freq() // 1000000
+    except Exception:
+        return 0
 # Imports at the top, once: inside run() each one cost ~110 ms on the TiDAL (1.18 looks
 # through its file system on every import), more than the maths
 LOADED_AT = time.ticks_ms() if hasattr(time, "ticks_ms") else 0   # INFO reports it: shows whether the script stays loaded
@@ -116,7 +124,16 @@ def run(args):
     """The script's entry (Brain Slug RUN): args as in the header. w * h must be even;
     the reply is w * h // 2 bytes in base64, so keep w * h <= 4096."""
     if args[:1] == ["INFO"]:
-        return "OK viper %d frac %d mhz %d loaded %d" % (VIPER, FRAC, MHZ, LOADED_AT)
+        return "OK viper %d frac %d mhz %d loaded %d" % (VIPER, FRAC, freq_mhz(), LOADED_AT)
+    if args[:1] == ["FREQ"]:
+        if len(args) != 2 or args[1] not in ("80", "160", "240"):
+            return "ERR FREQ 80, 160 or 240"
+        was = freq_mhz()
+        try:
+            machine.freq(int(args[1]) * 1000000)
+        except Exception as e:
+            return "ERR %s" % e
+        return "OK %d" % was
     try:
         v = [int(p) for p in args]
     except ValueError:
