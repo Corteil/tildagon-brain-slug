@@ -100,6 +100,7 @@ assert g["DATA"] == autostart.BLACK_PIXEL
 L = Launcher()
 L.on_activate()
 assert L.activated and len(L.timers) == 1
+assert "self.after(%d, go)" % autostart.START_MS in open(autostart.PATH).read()
 L.timers[0](); assert launched == [("brain_slug", "main")]
 L.on_activate(); assert len(L.timers) == 1            # only once, not on every return to the menu
 L2 = Launcher(); tidal.BUTTON_A.down = True; L2.on_activate(); L2.timers[0]()

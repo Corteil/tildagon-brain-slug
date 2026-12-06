@@ -13,6 +13,8 @@
 import os
 
 PATH = "/emf_png.py"
+START_MS = 10000         # wait after the menu is up: starting the radio in the TiDAL's first
+                         # seconds browned it out (reset cause 1) in a loop, even on USB
 
 SOURCE = '''# Brain Slug auto start (written by Brain Slug's settings, AUTO START; delete this file
 # to stop it). The TiDAL's boot.py imports emf_png (the logo) just before the launcher;
@@ -55,7 +57,7 @@ try:
             except Exception as e:
                 print("brain slug auto start:", e)
 
-        self.after(500, go)
+        self.after(%d, go)
 
     app_launcher.Launcher.on_activate = _activate
 except Exception as e:
@@ -79,7 +81,7 @@ def enable():
     if os_exists(PATH) and not enabled():
         raise OSError("%s is someone else's: left alone" % PATH)
     with open(PATH + ".new", "w") as f:
-        f.write(SOURCE % BLACK_PIXEL)
+        f.write(SOURCE % (BLACK_PIXEL, START_MS))
     try:
         os.remove(PATH)
     except OSError:
