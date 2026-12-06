@@ -1,4 +1,5 @@
-# Scripts for Brain Slug: small Python files a Tildagon puts on the TiDAL (with PUT,
+# Scripts for Brain Slug (this file isn't called scripts.py: the scripts/ folder next to
+# it would be imported in its place): small Python files a Tildagon puts on the TiDAL (with PUT,
 # into scripts/ in the app's folder) and then runs by name, so a badge app can bring
 # its own work for the TiDAL without a new Brain Slug.
 #
