@@ -16,7 +16,10 @@ class Btn:
     def pressed(self, b):
         if b in self.down and b not in self.seen:
             self.seen.add(b); return True
+        if b not in self.down:
+            self.seen.discard(b)
         return False
+    def get(self, b): return b in self.down
 BUTTONS = None
 def make_buttons(a):
     global BUTTONS
@@ -82,8 +85,16 @@ class Ctx:                    # records, and paints into a PIL image when asked
     def rotate(self, a): pass
 
 def frame(a, ctx, *keys):
-    BUTTONS.down, BUTTONS.seen = set(keys), set()
-    a.update(16); a.draw(ctx)
+    """A press: keys down for one frame, then up for one (latched as on the badge)."""
+    BUTTONS.down = set(keys); a.update(16); a.draw(ctx)
+    BUTTONS.down = set(); a.update(16); a.draw(ctx)
+
+def hold(a, ctx, key, ms):
+    BUTTONS.down = {key}
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        a.update(16); a.draw(ctx)
+    BUTTONS.down = set(); a.update(16); a.draw(ctx)
 
 def render(a, ctx):
     for _ in range(100000):
@@ -137,7 +148,11 @@ for _ in range(12):
     frame(a, ctx, "CONFIRM")
 assert a.level == appmod.MAX_LEVEL
 j = render(a, ctx); assert a.img == expected(a)
-for _ in range(appmod.MAX_LEVEL):
+frame(a, ctx, "CANCEL"); assert a.level == appmod.MAX_LEVEL - 1 and a.screen == "view"   # short: zoom out
+hold(a, ctx, "CANCEL", appmod.HOLD_MS + 800)       # held: straight to the menu
+assert a.screen == "menu" and not getattr(a, "minimised", False), a.screen
+frame(a, ctx, "CONFIRM"); assert a.screen == "view" and a.level == appmod.MAX_LEVEL - 1
+for _ in range(appmod.MAX_LEVEL - 1):
     frame(a, ctx, "CANCEL")
 assert a.level == 0
 frame(a, ctx, "CANCEL"); assert a.screen == "menu"
@@ -150,8 +165,9 @@ if im is not None and out_dir:
     bg.resize((360, 360)).save(os.path.join(out_dir, "julia_shared.png"))
 
 # the TiDAL failing half way: the badge finishes the picture
-frame(a, ctx, "CANCEL"); frame(a, ctx, "CONFIRM")
+frame(a, ctx, "CANCEL")
 tidal.loaded["fractal"]["run"] = lambda args: "ERR broken"
+frame(a, ctx, "CONFIRM")
 j = render(a, ctx)
 assert a.img == expected(a) and j["slug_rows"] == 0, j["slug_rows"]
 frame(a, ctx, "CANCEL"); frame(a, ctx, "DOWN"); frame(a, ctx, "DOWN"); frame(a, ctx, "DOWN"); frame(a, ctx, "CONFIRM")

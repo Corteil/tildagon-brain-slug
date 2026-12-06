@@ -9,8 +9,8 @@ Menu (UP/DOWN, CONFIRM):
                              TiDAL); where they meet shows each one's share
   Fractal MANDELBROT / JULIA
   Exit
-Picture: UP/DOWN/LEFT/RIGHT pan, CONFIRM zooms in, CANCEL zooms out (at full size: back
-to the menu). When a picture is done, the time it took and the shares show at the bottom.
+Picture: UP/DOWN/LEFT/RIGHT pan, CONFIRM zooms in, CANCEL (F) zooms out (at full size:
+back to the menu); hold CANCEL to go straight back to the menu. When a picture is done, the time it took and the shares show at the bottom.
 
 The picture is drawn into the screen as rows arrive and left there (the display keeps
 what was drawn), so a frame only draws new rows.
@@ -35,6 +35,7 @@ WORK_MS = 50                      # time worked out per frame
 JULIA_C = (-0.8, 0.156)
 VIEWS = {fractal.MANDEL: (-0.6, 0.0, 3.0), fractal.JULIA: (0.0, 0.0, 3.2)}   # centre, width
 TIDAL_MHZ = 240                   # the TiDAL's clock while connected (it runs at 160)
+HOLD_MS = 600                     # CANCEL held this long: back to the menu
 MAX_LEVEL = 8                     # zoom x256: a cell is then ~1/16384 (fixed point limit)
 
 GREEN = (0.2, 0.95, 0.4)
@@ -101,6 +102,7 @@ class FractalApp(app.App):
         self.redraw_all = True
         self.last_draw = None
         self.tidal_was_mhz = None     # to put the TiDAL's clock back
+        self.cancel_at = None         # ticks CANCEL went down (picture): hold or press
 
     # --- view ---
 
@@ -242,17 +244,38 @@ class FractalApp(app.App):
                 if self.connect():
                     self.enter_view()
             return
-        press = None
-        for name in ("UP", "DOWN", "LEFT", "RIGHT", "CONFIRM", "CANCEL"):
-            if b.pressed(BUTTON_TYPES[name]):
-                press = name
-                break                     # pressed() is latched: one read per button
-        if self.screen == "menu":
-            self.menu_key(press)
-        else:
+        if self.screen == "view":
+            press = self.cancel_key() or self.read_keys(("UP", "DOWN", "LEFT", "RIGHT", "CONFIRM"))
             if press:
                 self.view_key(press)
-            self.work()
+            if self.screen == "view":
+                self.work()
+        else:
+            self.menu_key(self.read_keys(("UP", "DOWN", "CONFIRM", "CANCEL")))
+
+    def read_keys(self, names):
+        for name in names:
+            if self.buttons.pressed(BUTTON_TYPES[name]):
+                return name               # pressed() is latched: one read per button
+        return None
+
+    def cancel_key(self):
+        """CANCEL in the picture: "CANCEL" for a short press (on letting go), "MENU" once
+        it has been held HOLD_MS."""
+        b = self.buttons
+        down = b.get(BUTTON_TYPES["CANCEL"])
+        now = time.ticks_ms()
+        if down:
+            if self.cancel_at is None:
+                self.cancel_at = now
+            elif self.cancel_at != -1 and time.ticks_diff(now, self.cancel_at) >= HOLD_MS:
+                self.cancel_at = -1       # done: ignore the rest of this hold
+                b.pressed(BUTTON_TYPES["CANCEL"])   # latch it, so the menu doesn't see it
+                return "MENU"
+            return None
+        was, self.cancel_at = self.cancel_at, None
+        b.pressed(BUTTON_TYPES["CANCEL"])  # (clears the latch once it's up)
+        return "CANCEL" if was not in (None, -1) else None
 
     def menu_key(self, press):
         if press == "UP":
@@ -299,12 +322,12 @@ class FractalApp(app.App):
                 return
             self.level += 1
             self.step //= 2
+        elif press == "MENU" or (press == "CANCEL" and self.level == 0):
+            self.screen = "menu"
+            self.job = None
+            self.say("")
+            return
         elif press == "CANCEL":
-            if self.level == 0:
-                self.screen = "menu"
-                self.job = None
-                self.say("")
-                return
             self.level -= 1
             self.step *= 2
         self.say("")
