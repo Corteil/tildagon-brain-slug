@@ -72,7 +72,12 @@ class Link:
             self.ssid = PREFIX + self.tag
             self.key = self.pairs.get(self.ssid)
             if self.key:
-                self.hello()
+                try:
+                    self.hello()
+                except OSError:
+                    if not pair:
+                        raise
+                    self.key = None  # the TiDAL forgot this badge: pair again
             if pair and self.key is None:
                 self.pair()
             self.limits()
@@ -149,7 +154,7 @@ class Link:
             raise OSError("%s has forgotten this badge: pair again" % self.ssid)
         return reply
 
-    def pair(self, timeout_ms=60000):
+    def pair(self, timeout_ms=35000):    # the TiDAL asks its owner for 30 s
         end = time.ticks_add(time.ticks_ms(), timeout_ms)
         while time.ticks_diff(end, time.ticks_ms()) > 0:
             reply = self.send("PAIR " + badge_id())

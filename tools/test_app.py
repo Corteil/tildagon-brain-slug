@@ -73,7 +73,11 @@ open(sd + "/to_tidal.py", "wb").write(os.urandom(5000))
 image = bytes(random.Random(5).randrange(256) for _ in range(20000))
 open(appmod.FW_DIR + "/test.bin", "wb").write(image)
 
-def fake_connect(self):
+WANTS_PAIR = [False]
+def fake_connect(self, pair=False):
+    if WANTS_PAIR[0] and not pair:
+        raise OSError("the TiDAL only answers paired badges: pair first")
+    self.paired = pair
     self.link, self.kind = FakeTiDAL(), "usb"
     self.limits = self.info()
     return self.kind
@@ -102,6 +106,13 @@ order = []
 for _ in range(5):
     press("LEFT"); order.append(appmod.SCREENS[a.screen])
 assert order == ["Debug", "Firmware", "Files", "Status", "Title"], order
+WANTS_PAIR[0] = True                               # a protected TiDAL
+press("CONFIRM"); press(); press()                 # refused: asks for the joystick
+assert "joystick" in a.message and not a.slug.connected, a.message
+press(); press()                                   # then connects pairing
+assert a.slug.connected and a.slug.paired, a.message
+WANTS_PAIR[0] = False
+a.slug.close()
 press("CONFIRM"); press(); press()                 # Title: connect (after drawing "connecting...")
 assert a.slug.connected, a.message
 press("CONFIRM")                                   # connected: on to Status

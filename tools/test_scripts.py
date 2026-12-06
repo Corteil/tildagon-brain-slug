@@ -1,11 +1,11 @@
-# PC test of Brain Slug's RUN command (badge2022/brain_slug/scripts.py) with the fractal
+# PC test of Brain Slug's RUN command (badge2022/brain_slug/slug_scripts.py) with the fractal
 # demo's script.   python3 tools/test_scripts.py
 import sys, os, types, shutil, tempfile, binascii
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.modules["ubinascii"] = binascii
 sys.path[:0] = [os.path.join(root, "badge2022", "brain_slug"), os.path.join(root, "fractal_app")]
-import scripts, fractal
+import slug_scripts as scripts, fractal
 
 d = tempfile.mkdtemp()
 s = scripts.Scripts(d + "/scripts")
@@ -40,4 +40,10 @@ fractal.rows(mine, 1, x0, y0, step, 240, 8, 64, -13107, 2556)
 assert binascii.a2b_base64(reply[3:]) == bytes(mine)
 assert s.handle(["RUN", "fractal", "0", "0", "0", "1", "241", "1", "64"]) == "ERR size"
 assert s.handle(["RUN", "fractal", "0", "x"]) == "ERR number"
+# No module may share a name with a folder Brain Slug makes in its own folder: on the
+# TiDAL the folder is imported instead (scripts.py vs scripts/ broke Brain Slug's
+# restart, 2026-12-06)
+here = os.path.join(root, "badge2022", "brain_slug")
+for folder in ("scripts",):
+    assert not os.path.exists(os.path.join(here, folder + ".py")), folder + ".py would be shadowed by " + folder + "/"
 print("scripts tests pass")

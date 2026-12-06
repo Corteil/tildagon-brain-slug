@@ -67,13 +67,14 @@ def on_wifi():
         return False
 
 
-def open_link(prefer="auto", use_watchdog=True):
+def open_link(prefer="auto", use_watchdog=True, pair=False):
     """The first link that works. prefer: "auto" (ESP-NOW, then Wi-Fi), "espnow", "wifi",
     or "usb": USB in J8 (usbhost firmware) is for debugging and only used when asked
     for. Every link has .kind and call(line, timeout_ms).
     A badge on a Wi-Fi network first looks for the TiDAL on that network's channel;
     if it isn't there, auto leaves the network to hunt (the Wi-Fi link would leave it
-    anyway, to join the TiDAL's)."""
+    anyway, to join the TiDAL's). pair: pair with the TiDAL if it wants (its owner
+    presses the joystick); without it a protected TiDAL raises an OSError saying so."""
     order = ("espnow", "espnow!", "wifi") if prefer == "auto" else (prefer,)
     errors = []
     for kind in order:
@@ -89,17 +90,19 @@ def open_link(prefer="auto", use_watchdog=True):
                 except ImportError:
                     import brainslug_espnow
                 # leave_wifi: asked for by name, or auto's second try
-                return brainslug_espnow.Link(leave_wifi=kind == "espnow!" or prefer == "espnow")
+                return brainslug_espnow.Link(leave_wifi=kind == "espnow!" or prefer == "espnow", pair=pair)
             if kind == "wifi":
                 try:
                     from . import brainslug_wifi
                 except ImportError:
                     import brainslug_wifi
-                link = brainslug_wifi.Link()
+                link = brainslug_wifi.Link(pair=pair)
                 link.call = (lambda call: lambda line, timeout_ms=0: call(line))(link.call)
                 link.kind = "wifi"
                 return link
         except (ImportError, OSError) as e:
+            if "pair" in str(e):
+                raise                # found the TiDAL: it wants pairing, no other link helps
             errors.append("%s: %s" % (kind, e))
     raise OSError("; ".join(errors) or "no link")
 

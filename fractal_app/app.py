@@ -102,6 +102,7 @@ class FractalApp(app.App):
         self.redraw_all = True
         self.last_draw = None
         self.tidal_was_mhz = None     # to put the TiDAL's clock back
+        self.pair_next = False        # the TiDAL wants pairing: the next connect pairs
         self.cancel_at = None         # ticks CANCEL went down (picture): hold or press
 
     # --- view ---
@@ -215,8 +216,18 @@ class FractalApp(app.App):
     def connect(self):
         if self.slug.connected:
             return True
+        pair, self.pair_next = self.pair_next, False
         try:
-            self.slug.connect()
+            try:
+                self.slug.connect(pair=pair)
+            except OSError as e:
+                if pair or "pair" not in str(e):
+                    raise
+                # a protected TiDAL: ask its owner, then try again pairing (drawn first)
+                self.say("press the joystick on the TiDAL to pair", WARN)
+                self.pair_next = True
+                self.pending_start = 2
+                return False
             for _ in self.slug.install(SCRIPT, "fractal"):
                 pass
             info = self.slug.run("fractal", "INFO") or ""

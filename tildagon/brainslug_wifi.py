@@ -45,7 +45,12 @@ class Link:
         self.key = self.pairs.get(ssid)
         self.rejoins = 0
         self.sock = None
-        self.join(timeout_ms)
+        try:
+            self.join(timeout_ms)
+        except OSError as e:
+            if not (pair and "forgotten" in str(e)):
+                raise
+            self.key = None      # joined, but the TiDAL forgot this badge: pair again
         if pair and self.key is None:
             self.pair()
 
@@ -72,7 +77,7 @@ class Link:
             raise OSError("%s has forgotten this badge: pair again" % self.ssid)
         return reply             # "OK", or "ERR unknown" when pairing is off there
 
-    def pair(self, timeout_ms=60000):
+    def pair(self, timeout_ms=35000):    # the TiDAL asks its owner for 30 s
         """Ask the TiDAL to pair; its owner accepts with a joystick press."""
         end = time.ticks_add(time.ticks_ms(), timeout_ms)
         while time.ticks_diff(end, time.ticks_ms()) > 0:

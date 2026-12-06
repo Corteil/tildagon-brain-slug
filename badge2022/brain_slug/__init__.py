@@ -8,9 +8,10 @@
 # (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL;
 # WIFI reports the access point, WIFI UP restarts it. LIMITS: the longest frame.
 # FW ... updates the TiDAL's firmware into its spare app slot (firmware.py).
-# RUN <name> [args] runs scripts/<name>.py, a script a badge app sent (scripts.py).
-# Pairing (pairing.py) is an option, off by default: TiDAL setting
-# "brain_slug_pairing" True makes Wi-Fi badges pair by a joystick press first.
+# RUN <name> [args] runs scripts/<name>.py, a script a badge app sent (slug_scripts.py).
+# Settings (A, slug_settings.py): AUTO START (autostart.py: open Brain Slug when the
+# TiDAL starts), PROTECT ESPN / PROTECT WIFI (only badges paired by a joystick press,
+# pairing.py, may send commands over that link; off by default), FORGET PAIRS.
 from tidal import *
 from app import TextApp
 from scheduler import get_scheduler
@@ -20,7 +21,8 @@ from .updater import Updater
 from .pairing import Pairing
 from .firmware import Firmware
 from .espnow_link import EspNowServer
-from .scripts import Scripts
+from .slug_scripts import Scripts   # not scripts.py: the scripts/ folder would be imported instead
+from .slug_settings import SettingsScreen, protected
 try:
     import vga2_8x8 as SMALL
 except ImportError:
@@ -89,8 +91,12 @@ class BrainSlug(TextApp):
         self.updater = Updater()
         self.firmware = Firmware()
         self.scripts = Scripts()
-        # Off unless the setting is on (untested on the TiDAL as of 2026-12-05).
-        self.pairing = Pairing() if settings.get("brain_slug_pairing", False) else None
+        # Pairing is always open (a badge can pair before protection is on); the
+        # settings say which links only answer paired badges
+        self.pairing = Pairing()
+        self.protect_espnow, self.protect_wifi = protected()
+        self.menu = None         # the settings screen, while open
+        self.a_down = False
         self.joy_down_at = None  # ticks the joystick centre went down
         self.joy_cleared = False
         self.prompt_shown = None # badge id on the pairing prompt, as drawn
@@ -150,8 +156,31 @@ class BrainSlug(TextApp):
         dirty = False
         last = time.ticks_ms()
         try:
-            while BUTTON_FRONT.value() and not self.after:  # button pulled up: 0 pressed
+            while not self.after:
                 now = time.ticks_ms()
+                if not BUTTON_FRONT.value():     # pulled up: 0 pressed
+                    if not self.menu:
+                        break                     # leave the app
+                    self.close_menu()             # in settings: just close them
+                    while not BUTTON_FRONT.value():
+                        time.sleep_ms(10)
+                    continue
+                a = not BUTTON_A.value()
+                if a and not self.a_down:
+                    if self.menu:
+                        self.close_menu()
+                    else:
+                        self.open_menu()
+                self.a_down = a
+                if self.menu:
+                    self.tick()                   # commands are still answered
+                    got = self.menu.keys()
+                    if got == "close" or self.pairing.prompt():
+                        self.close_menu()         # a badge asks to pair: show that
+                    elif got:
+                        self.menu.draw(display, SMALL, art.GREEN, BLACK)
+                    time.sleep_ms(2)
+                    continue
                 if self.tick() or self.joystick(now):
                     dirty = True
                     last = now
@@ -187,6 +216,27 @@ class BrainSlug(TextApp):
         while not BUTTON_FRONT.value():
             time.sleep_ms(10)        # wait for release so the launcher doesn't see it
         self.navigate_back()
+
+    def open_menu(self):
+        self.menu = SettingsScreen(self)
+        self.menu.down = {"centre"} if not JOY_CENTRE.value() else set()
+        self.menu.draw(display, SMALL, art.GREEN, BLACK)
+
+    def close_menu(self):
+        self.menu = None
+        display.fill(BLACK)
+        if art.draw_image(display, __file__.rsplit("/", 1)[0] + "/slug.bin") is None:
+            art.draw_slug(display)
+        self.draw()
+
+    def protected(self, addr):
+        """Does this sender need to be paired? USB (addr None) never; ESP-NOW senders
+        are 6-byte MACs, Wi-Fi ones (ip, port)."""
+        if addr is None:
+            return False
+        if isinstance(addr, (bytes, bytearray)):
+            return self.protect_espnow
+        return self.protect_wifi
 
     def reload(self):
         """Start this app again from its files: forget the loaded modules and the
@@ -232,9 +282,9 @@ class BrainSlug(TextApp):
         try:
             if not parts:
                 reply = "ERR empty"
-            elif addr is not None and self.pairing and parts[0] in ("PAIR", "HELLO"):
+            elif addr is not None and parts[0] in ("PAIR", "HELLO"):
                 reply = self.pairing.handle(parts, addr) or "ERR args"
-            elif addr is not None and self.pairing and parts[0] != "PING" and not self.pairing.allowed(addr):
+            elif self.protected(addr) and parts[0] != "PING" and not self.pairing.allowed(addr):
                 reply = "ERR not paired"
             elif parts[0] == "LIMITS":
                 reply = "OK frame %d espnow %d" % (MAX_FRAME, self.esp is not None)

@@ -37,7 +37,7 @@ sys.modules["events"] = types.ModuleType("events"); sys.modules["events.input"] 
 
 # the fake TiDAL: Brain Slug's scripts, the app's fractal.py installed by the app
 sys.path[:0] = [os.path.join(root, "badge2022", "brain_slug"), root]
-import scripts
+import slug_scripts as scripts
 tidal = scripts.Scripts(tempfile.mkdtemp() + "/scripts")
 
 class Later:                 # a posted command: answered after a few polls
@@ -50,7 +50,12 @@ class FakeSlug:
     def __init__(self, prefer="auto"): self.link = None; self.installed = 0; self.calls = 0
     @property
     def connected(self): return self.link is not None
-    def connect(self): self.link = object(); return "espnow"
+    wants_pair = False
+    def connect(self, pair=False):
+        if FakeSlug.wants_pair and not pair:
+            raise OSError("the TiDAL only answers paired badges: pair first")
+        self.paired = pair
+        self.link = object(); return "espnow"
     def close(self): self.link = None
     def install(self, local, name):
         shutil.copy(local, "%s/%s.py" % (tidal.dir, name)); tidal.forget(); self.installed += 1
@@ -176,6 +181,18 @@ j = render(a, ctx); assert a.img == expected(a) and j["slug_rows"] > 0
 if im is not None and out_dir:
     bg = Image.new("RGB", (240, 240), (40, 40, 40)); bg.paste(im, (0, 0), mask)
     bg.resize((360, 360)).save(os.path.join(out_dir, "julia_shared.png"))
+
+# a protected TiDAL: the app asks for the joystick, then pairs
+frame(a, ctx, "CANCEL"); frame(a, ctx, "DOWN"); frame(a, ctx, "CONFIRM"); frame(a, ctx, "CONFIRM")   # BADGE, BADGE + SLUG
+assert a.mode == 1 and not a.slug.connected
+FakeSlug.wants_pair = True
+frame(a, ctx, "UP"); frame(a, ctx, "CONFIRM")      # Start: "connecting..." drawn
+assert a.message == "connecting...", a.message
+frame(a, ctx)                                      # connect is refused: ask for the joystick
+assert "joystick" in a.message and not a.slug.connected, a.message
+frame(a, ctx)                                      # then it connects pairing
+assert a.slug.connected and a.slug.paired and a.screen == "view", a.message
+FakeSlug.wants_pair = False
 
 # the TiDAL failing half way: the badge finishes the picture
 frame(a, ctx, "CANCEL")

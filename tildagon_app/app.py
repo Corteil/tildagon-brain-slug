@@ -88,6 +88,7 @@ class BrainSlugApp(app.App):
         self.firmwares = []
         self.armed = None        # Firmware: the .bin whose real update was asked for once
         self.connecting = 0      # frames to wait (so "connecting..." is drawn) before connecting
+        self.pair_next = False   # the TiDAL wants pairing: the next connect pairs
 
     # --- helpers ---
 
@@ -106,8 +107,19 @@ class BrainSlugApp(app.App):
         self.say(name + "...", WARN)
 
     def connect(self):
+        pair, self.pair_next = self.pair_next, False
         self.say("connecting...", WARN)
-        kind = self.slug.connect()
+        try:
+            kind = self.slug.connect(pair=pair)
+        except OSError as e:
+            if pair or "pair" not in str(e):
+                raise
+            # A protected TiDAL: ask its owner, then connect again pairing (the
+            # message is drawn first; pairing waits up to 30 s for the press)
+            self.say("press the joystick on the TiDAL to pair", WARN)
+            self.pair_next = True
+            self.connecting = 2
+            return
         self.status = self.slug.limits
         self.say("connected over " + kind, GREEN)
 

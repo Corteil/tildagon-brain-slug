@@ -64,14 +64,20 @@ class Slug:
 
     # --- link ---
 
-    def connect(self):
+    def connect(self, pair=False):
+        """pair: pair with a TiDAL that only answers paired badges (its owner presses
+        the joystick within 30 s); without it such a TiDAL raises an OSError that
+        mentions pairing, so an app can ask first and try again."""
         self.close()
         try:
             from .slug_update import open_link
         except ImportError:
             from slug_update import open_link
-        self.link = open_link(self.prefer, use_watchdog=False)
+        self.link = open_link(self.prefer, use_watchdog=False, pair=pair)
         self.kind = self.link.kind
+        if self.link.call("LIMITS") == "ERR not paired":    # (Wi-Fi gets this far)
+            self.close()
+            raise OSError("the TiDAL only answers paired badges: pair first")
         self.limits = self.info()
         return self.kind
 
