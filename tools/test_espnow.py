@@ -147,6 +147,21 @@ assert open(tidal_dir + "/lossy.bin", "rb").read() == data2
 LOSS = 0.0
 echoes = ran[n_before:].count("ECHO")
 assert echoes == 30, echoes                # each ECHO ran once, resends answered from the saved reply
+# post(): send, do other work, collect; with losses it resends by itself
+def wait(job):
+    end = time.time() + 10
+    while time.time() < end:
+        pump()
+        r = job.poll()
+        if r is not None:
+            return r
+    raise AssertionError("no reply")
+assert wait(link.post("ECHO " + big)) == "OK " + big
+LOSS = 0.10
+for i in range(20):
+    assert wait(link.post("ECHO p%d%s" % (i, "z" * 1500), waits=(300,) * 10)) == "OK p%d%s" % (i, "z" * 1500), i
+LOSS = 0.0
+
 # the badge radio restarts (as after a receive buffer error): its peers are gone
 radios[BADGE].peers.clear()
 assert link.call("PING") == "PONG"

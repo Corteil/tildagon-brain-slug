@@ -94,16 +94,19 @@ class EspNowServer:
         self.peers.append(mac)
 
     def send(self, mac, kind, seq, data):
+        """Every part, even after one isn't acknowledged: the badge keeps the parts it
+        has, and a resend of the command gets the saved reply again to fill the gaps."""
         parts = split(data)
+        ok = True
         for i, p in enumerate(parts):
             try:
                 if not self.e.send(mac, packet(kind, seq, i, len(parts), p), True):
                     self.fails += 1
-                    return False
+                    ok = False
             except OSError:
                 self.fails += 1
-                return False
-        return True
+                ok = False
+        return ok
 
     def poll(self, handle):
         """Answer what has arrived. handle(line, addr) -> reply text. Returns the number

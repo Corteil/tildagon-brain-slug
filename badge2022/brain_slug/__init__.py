@@ -8,6 +8,7 @@
 # (updater.py); RELOAD restarts the app from its files, RESET restarts the TiDAL;
 # WIFI reports the access point, WIFI UP restarts it. LIMITS: the longest frame.
 # FW ... updates the TiDAL's firmware into its spare app slot (firmware.py).
+# RUN <name> [args] runs scripts/<name>.py, a script a badge app sent (scripts.py).
 # Pairing (pairing.py) is an option, off by default: TiDAL setting
 # "brain_slug_pairing" True makes Wi-Fi badges pair by a joystick press first.
 from tidal import *
@@ -19,6 +20,7 @@ from .updater import Updater
 from .pairing import Pairing
 from .firmware import Firmware
 from .espnow_link import EspNowServer
+from .scripts import Scripts
 try:
     import vga2_8x8 as SMALL
 except ImportError:
@@ -86,6 +88,7 @@ class BrainSlug(TextApp):
         self.shown = None        # icon state on screen, to redraw only on a change
         self.updater = Updater()
         self.firmware = Firmware()
+        self.scripts = Scripts()
         # Off unless the setting is on (untested on the TiDAL as of 2026-12-05).
         self.pairing = Pairing() if settings.get("brain_slug_pairing", False) else None
         self.joy_down_at = None  # ticks the joystick centre went down
@@ -242,6 +245,8 @@ class BrainSlug(TextApp):
                     reply = "OK channel %d peers %d commands %d fails %d errors %d rate %s stats %s" % (
                         self.esp.channel(), len(self.esp.peers), self.esp.count, self.esp.fails, self.esp.errors, self.esp.rate.replace(" ", "_"),
                         ",".join(str(x) for x in self.esp.e.stats()))
+            elif parts[0] == "RUN":
+                reply = self.scripts.handle(parts)
             elif parts[0] == "FW":
                 reply = self.firmware.handle(parts)
             elif parts[0] == "WIFI":
@@ -256,6 +261,8 @@ class BrainSlug(TextApp):
                 reply = "OK"
             else:
                 reply = self.updater.handle(parts) or handle(parts)
+                if parts[0] == "END" and reply.startswith("OK"):
+                    self.scripts.forget()    # a new file: maybe a script, load it afresh
         except Exception as e:
             reply = "ERR %s" % e
         self.count += 1

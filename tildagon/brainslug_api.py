@@ -9,17 +9,43 @@
 #   for done, total in slug.upload("/sdcard/brainslug/x.py", "x.py"): ...
 #   for done, total in slug.download("slug.bin", "/sdcard/brainslug/slug.bin"): ...
 #   for done, total in slug.firmware("/sdcard/brainslug/firmware/micropython.bin", dry=True): ...
+#   for done, total in slug.install("fractal.py", "fractal"): ...   # a script, if changed
+#   slug.run("fractal", "INFO")      # -> RUN fractal INFO: the script's reply
+#   job = slug.post("RUN fractal ...")   # don't wait: job.poll() -> reply, or None yet
 #   slug.close()
 #
 # Long jobs are generators yielding (done, total) after each block, so an app can draw
 # between blocks. Every command and reply goes into slug.log (newest last) for a
 # debug screen.
-import time
+import time, hashlib, binascii
 
 try:
     from . import slug_push
 except ImportError:
     import slug_push
+
+
+class Done:
+    """post() on a link that can't send in the background (Wi-Fi, USB): the reply is
+    already here."""
+    def __init__(self, reply):
+        self.reply = reply
+
+    def poll(self):
+        if self.reply is None:
+            raise OSError("no reply from the TiDAL")
+        return self.reply
+
+
+def file_sha(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(1024)
+            if not b:
+                break
+            h.update(b)
+    return binascii.hexlify(h.digest()).decode()
 
 LOG_LINES = 40
 
@@ -120,6 +146,37 @@ class Slug:
                 name, _, size = item.rpartition(":")
                 items.append((name, int(size)))
         return items
+
+    # --- scripts (run on the TiDAL: Brain Slug's RUN, scripts/ in its folder) ---
+
+    def run(self, name, *args, timeout_ms=10000):
+        return self.call(" ".join(("RUN", name) + tuple(str(a) for a in args)), timeout_ms)
+
+    def post(self, line, waits=(2000, 3000, 4000)):
+        """Send a command without waiting for the reply (ESP-NOW): an object whose
+        poll() returns the reply once it is all in, None until then, and raises OSError
+        when the TiDAL never answers. Other links wait here and return it done."""
+        if not self.link:
+            raise OSError("not connected")
+        self.calls += 1
+        shown = line if len(line) <= 40 else line[:37] + "..."
+        self.log.append((time.ticks_ms(), shown, "(posted)", 0))
+        del self.log[:-LOG_LINES]
+        if hasattr(self.link, "post"):
+            return self.link.post(line, waits)
+        return Done(self.link.call(line, sum(waits)))
+
+    def script_sha(self, name):
+        """The sha256 of the TiDAL's scripts/<name>.py, or None if it hasn't one."""
+        r = self.call("GET scripts/%s.py" % name) or ""
+        return r.split()[2] if r.startswith("OK ") and len(r.split()) == 3 else None
+
+    def install(self, local, name):
+        """Put local on the TiDAL as scripts/<name>.py, only if its copy differs: a
+        generator of (done, total) like upload(); yields nothing when up to date."""
+        if self.script_sha(name) == file_sha(local):
+            return iter(())
+        return self.upload(local, "scripts/%s.py" % name)
 
     # --- long jobs (generators of (done, total)) ---
 

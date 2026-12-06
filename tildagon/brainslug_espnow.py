@@ -5,6 +5,8 @@
 #   import brainslug_espnow
 #   slug = brainslug_espnow.Link()        # finds a TiDAL (a paired one first)
 #   slug.call("ADD 2 3")                  # -> "OK 5" (None on a timeout)
+#   job = slug.post("FRACTAL ...")        # send without waiting; job.poll() -> reply or
+#                                         # None while it's still coming (busy badges)
 #   slug.close()                          # gives the radio back to the firmware
 #
 # Packets as in Brain Slug's espnow_link.py: b"BS", kind, seq, part, parts, data.
@@ -199,6 +201,12 @@ class Link:
                 return reply
         return None
 
+    def post(self, line, waits=(2000, 3000, 4000)):
+        """Send a command and return at once: a Pending, whose poll() gives the reply
+        text once it is all in (None until then). One at a time: other replies that
+        arrive meanwhile are dropped."""
+        return Pending(self, line, waits)
+
     def unicast(self, pkt):
         """Send to the TiDAL; True if the radio acknowledged it. The radio restarts
         itself after a receive buffer error (espnow_radio), which empties its peer list:
@@ -246,3 +254,50 @@ class Link:
                 pass
             self.r.close()
             self.r = None
+
+
+class Pending:
+    """A command sent by Link.post(). poll() reads what has arrived without waiting;
+    a reply not complete within each wait sends the command again (same seq, so the
+    TiDAL answers from its saved reply rather than running it twice); after the last
+    wait poll() raises OSError."""
+
+    def __init__(self, link, line, waits):
+        link.seq = (link.seq + 1) & 0xFF
+        self.link, self.seq = link, link.seq
+        data = line.encode()
+        self.parts = [data[i:i + PART] for i in range(0, len(data), PART)] or [b""]
+        self.waits = list(waits)
+        self.got = {}
+        self.sends = 0
+        self.send()
+
+    def send(self):
+        self.deadline = time.ticks_add(time.ticks_ms(), self.waits.pop(0))
+        self.sends += 1
+        # Every part, even after one isn't acknowledged: the TiDAL keeps the parts it
+        # has, so a resend fills the gaps rather than starting again
+        for i, p in enumerate(self.parts):
+            self.link.unicast(packet(REQ, self.seq, i, len(self.parts), p))
+
+    def poll(self):
+        link = self.link
+        while True:
+            who, msg = link.r.recv()
+            if who is None:
+                break
+            if (len(msg) < HEAD or msg[0:2] != MAGIC or msg[2] != REP or msg[3] != self.seq
+                    or bytes(who) != link.mac):
+                continue
+            self.got[msg[4]] = bytes(msg[HEAD:])
+            total = msg[5]
+            if len(self.got) == total:
+                try:
+                    return b"".join(self.got[i] for i in range(total)).decode()
+                except (KeyError, UnicodeError):
+                    self.got = {}
+        if time.ticks_diff(time.ticks_ms(), self.deadline) >= 0:
+            if not self.waits:
+                raise OSError("no reply from the TiDAL")
+            self.send()
+        return None
