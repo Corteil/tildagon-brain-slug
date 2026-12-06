@@ -180,4 +180,7 @@ if out_dir:
         c = ((v & 255) << 8) | (v >> 8)
         im.putpixel((i % N, i // N), ((c >> 11) << 3, ((c >> 5) & 63) << 2, (c & 31) << 3))
     im.resize((240, 240)).save(os.path.join(out_dir, "rockfield.png"))
+# ctx draws a texture pixel of pure black (0) as see-through: no colour may be 0
+assert 0 not in appmod.palette()
+
 print("rock field app tests pass")

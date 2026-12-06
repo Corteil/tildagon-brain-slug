@@ -50,7 +50,9 @@ MODES = ("BADGE", "BADGE + BRAIN SLUG")
 
 def palette():
     """16 colours as byte-swapped RGB565: 0 sky, 1 star, 2..15 rock, dark to light."""
-    cols = [(0, 0, 0), (255, 255, 255)]
+    # sky is RGB565 0x0821, not 0: ctx draws a pure black texture pixel as see-through,
+    # which left the menu showing through the sky and old rock pixels as tails
+    cols = [(8, 4, 8), (255, 255, 255)]
     for i in range(14):
         t = i / 13
         cols.append((int(28 + 210 * t), int(24 + 190 * t), int(22 + 160 * t)))
