@@ -1,0 +1,13 @@
+[app]
+name = "Brain Slug Rock Field"
+category = "Apps"
+
+[entry]
+class = "RockFieldApp"
+
+[metadata]
+author = "Corteil"
+license = "MIT"
+url = "https://github.com/Corteil/tildagon-brain-slug"
+description = "Fly through a field of tumbling, lumpy rocks, ray-marched by the badge alone or shared with a TiDAL running Brain Slug (a second processor over ESP-NOW): see the frames a second and each one's share. Needs badge firmware with the ctx.texture fix."
+version = "1"
