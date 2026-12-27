@@ -9,9 +9,9 @@ line, CONFIRM acts, CANCEL stops a job or sends the app to the background; Exit
   Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
             refresh", "Link" (AUTO = ESP-NOW then Wi-Fi; ESP-NOW; WI-FI; USB DEBUG = J8 with
             the usbhost firmware) and "Exit" (closes the link and quits the app)
-  Files     SD card (/sdcard/brainslug) and the TiDAL's Brain Slug folder; CONFIRM copies
+  Files     SD card (its brainslug folder) and the TiDAL's Brain Slug folder; CONFIRM copies
             the picked file the other way, with a progress bar
-  Firmware  .bin files in /sdcard/brainslug/firmware: dry run, then update (asks twice),
+  Firmware  .bin files in brainslug/firmware on the SD card: dry run, then update (asks twice),
             then restart the TiDAL
   Debug     the last commands with reply and time; CONFIRM sends PING
 
@@ -28,7 +28,7 @@ from events.input import Buttons, BUTTON_TYPES
 
 from .brainslug_api import Slug
 
-SD = "/sdcard/brainslug"
+SD = "/brainslug"            # on the SD card
 FW_DIR = SD + "/firmware"
 SCREENS = ("Status", "Files", "Firmware", "Debug", "Title")   # Status first; opens on Title
 HERE = __file__.rsplit("/", 1)[0]
@@ -64,6 +64,27 @@ def clear_background(ctx):
     ctx.rgb(0, 0, 0).rectangle(-120, -120, 240, 240).fill()
 
 
+def sd_cards():
+    """Where the SD cards are mounted, by any driver: /sdcard, /sdcard_1, /sdcard_6_2 ..."""
+    try:
+        import vfs
+        return sorted(m[1] for m in vfs.mount() if m[1].startswith("/sdcard"))
+    except (ImportError, OSError):
+        return []
+
+
+def sd_folder(tail):
+    """`tail` on the first card that has it, else on the first card; None with no card."""
+    cards = sd_cards()
+    for card in cards:
+        try:
+            os.listdir(card + tail)
+            return card + tail
+        except OSError:
+            pass
+    return cards[0] + tail if cards else None
+
+
 def sd_files(folder):
     try:
         return sorted(n for n in os.listdir(folder) if not os.stat(folder + "/" + n)[0] & 0x4000)
@@ -86,6 +107,7 @@ class BrainSlugApp(app.App):
         self.job_after = None    # called with True/False when the job ends
         self.files = []          # Files screen: (side, name, size) side "SD" or "TiDAL"
         self.firmwares = []
+        self.sd = self.fw_dir = None    # their folders on the SD card, None with no card
         self.armed = None        # Firmware: the .bin whose real update was asked for once
         self.connecting = 0      # frames to wait (so "connecting..." is drawn) before connecting
         self.pair_next = False   # the TiDAL wants pairing: the next connect pairs
@@ -125,22 +147,24 @@ class BrainSlugApp(app.App):
 
     def refresh_files(self):
         self.files = []
-        local = sd_files(SD)
+        self.sd = sd_folder(SD)
+        local = sd_files(self.sd) if self.sd else None
         for name in local or []:
-            self.files.append(("SD", name, os.stat(SD + "/" + name)[6]))
+            self.files.append(("SD", name, os.stat(self.sd + "/" + name)[6]))
         if self.slug.connected:
             for name, size in self.slug.ls():
                 if size is not None:
                     self.files.append(("TiDAL", name, size))
         if local is None:
-            self.say("no SD card folder " + SD, WARN)
+            self.say("no SD card folder " + self.sd if self.sd else "no SD card", WARN)
         self.sel = min(self.sel, max(0, len(self.files) - 1))
 
     def refresh_firmwares(self):
-        self.firmwares = sd_files(FW_DIR) or []
+        self.fw_dir = sd_folder(FW_DIR)
+        self.firmwares = (sd_files(self.fw_dir) if self.fw_dir else None) or []
         self.firmwares = [n for n in self.firmwares if n.endswith(".bin")]
         if not self.firmwares:
-            self.say("put .bin files in " + FW_DIR, WARN)
+            self.say("put .bin files in " + self.fw_dir if self.fw_dir else "no SD card", WARN)
         self.sel = min(self.sel, max(0, len(self.firmwares) - 1))
 
     def lines(self):
@@ -180,14 +204,18 @@ class BrainSlugApp(app.App):
         if name == "Files" and self.files:
             side, fname, _ = self.files[self.sel]
             if side == "SD":
-                steps = self.slug.upload(SD + "/" + fname, fname)
+                steps = self.slug.upload(self.sd + "/" + fname, fname)
                 self.start("upload " + fname, steps, lambda ok: self.attempt(self.refresh_files))
             else:
+                self.sd = sd_folder(SD)
+                if not self.sd:
+                    self.say("no SD card", WARN)
+                    return
                 try:
-                    os.mkdir(SD)
+                    os.mkdir(self.sd)
                 except OSError:
                     pass
-                steps = self.slug.download(fname, SD + "/" + fname)
+                steps = self.slug.download(fname, self.sd + "/" + fname)
                 self.start("download " + fname, steps, lambda ok: self.attempt(self.refresh_files))
         elif name == "Firmware":
             if self.sel == len(self.firmwares):          # the RESET line
@@ -197,7 +225,7 @@ class BrainSlugApp(app.App):
             if not self.firmwares:
                 return
             fname = self.firmwares[self.sel]
-            path = FW_DIR + "/" + fname
+            path = self.fw_dir + "/" + fname
             if self.armed == fname:
                 self.armed = None
                 self.start("update " + fname, self.slug.firmware(path, dry=False),
