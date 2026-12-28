@@ -3,7 +3,8 @@
 A title screen, then four screens (in the order Status, Files, Firmware, Debug, then
 the title again); LEFT/RIGHT switch between them, UP/DOWN pick a
 line, CONFIRM acts, CANCEL stops a job or sends the app to the background; Exit
-(Status screen) quits.
+(Status screen) quits. With more than one SD card in, it asks which to use the first
+time one is needed; the "SD card" line on the Status screen changes it.
   Title     the brain slug, BRAIN SLUG along the top edge; CONFIRM connects (the line at
             the bottom then says connected), CONFIRM again goes on to Status
   Status    link, TiDAL id, ping, frame size, ESP-NOW, firmware slots; lines "Connect /
@@ -24,8 +25,7 @@ License: MIT
 import os, time, math
 import app
 
-from events.input import Buttons, BUTTON_TYPES
-
+from . import inputs, sdcards
 from .brainslug_api import Slug
 
 SD = "/brainslug"            # on the SD card
@@ -64,27 +64,6 @@ def clear_background(ctx):
     ctx.rgb(0, 0, 0).rectangle(-120, -120, 240, 240).fill()
 
 
-def sd_cards():
-    """Where the SD cards are mounted, by any driver: /sdcard, /sdcard_1, /sdcard_6_2 ..."""
-    try:
-        import vfs
-        return sorted(m[1] for m in vfs.mount() if m[1].startswith("/sdcard"))
-    except (ImportError, OSError):
-        return []
-
-
-def sd_folder(tail):
-    """`tail` on the first card that has it, else on the first card; None with no card."""
-    cards = sd_cards()
-    for card in cards:
-        try:
-            os.listdir(card + tail)
-            return card + tail
-        except OSError:
-            pass
-    return cards[0] + tail if cards else None
-
-
 def sd_files(folder):
     try:
         return sorted(n for n in os.listdir(folder) if not os.stat(folder + "/" + n)[0] & 0x4000)
@@ -95,7 +74,10 @@ def sd_files(folder):
 class BrainSlugApp(app.App):
     def __init__(self):
         super().__init__()
-        self.buttons = Buttons(self)
+        self.inputs = inputs.Inputs(self)
+        self.choice = sdcards.Choice("brainslug_card")
+        self.cards = None        # the SD cards to pick from, while asking which to use
+        self.card_after = None   # what to do once one is picked
         self.slug = Slug()
         self.screen = SCREENS.index("Title")
         self.sel = 0
@@ -105,6 +87,7 @@ class BrainSlugApp(app.App):
         self.job_name = ""
         self.job_done = self.job_total = 0
         self.job_after = None    # called with True/False when the job ends
+        self.no_answer = False   # the TiDAL didn't say what files it has: CONFIRM asks again
         self.files = []          # Files screen: (side, name, size) side "SD" or "TiDAL"
         self.firmwares = []
         self.sd = self.fw_dir = None    # their folders on the SD card, None with no card
@@ -143,35 +126,90 @@ class BrainSlugApp(app.App):
             self.connecting = 2
             return
         self.status = self.slug.limits
-        self.say("connected over " + kind, GREEN)
+        if "ping_ms" in self.status:
+            self.say("connected over " + kind, GREEN)
+        else:
+            self.say("the TiDAL stopped answering. Is its battery low?", BAD)
+
+    def sd_folder(self, tail, after):
+        """`tail` on the SD card in use, or None: no card, or it has to be picked first,
+        and then after() is called."""
+        cards, card = self.choice.look(True)
+        if cards and not card:
+            self.ask_card(after)
+        return card.path + tail if card else None
+
+    def ask_card(self, after=None):
+        """Show the SD cards, to pick the one to use."""
+        cards, card = self.choice.look(True)
+        if not cards:
+            self.say("no SD card", WARN)
+            return
+        self.cards, self.card_after = cards, after
+        self.sel = cards.index(card) if card else 0
+        self.armed = None
+        self.say(self.inputs.hint(C="choose", F="back"))
+
+    def card_key(self, key):
+        """A button while picking a card."""
+        if key == "UP":
+            self.sel = (self.sel - 1) % len(self.cards)
+        elif key == "DOWN":
+            self.sel = (self.sel + 1) % len(self.cards)
+        elif key in ("CONFIRM", "CANCEL"):
+            card, after = self.cards[self.sel], self.card_after
+            self.cards = self.card_after = None
+            self.sel = 2 if SCREENS[self.screen] == "Status" else 0
+            if key == "CANCEL":
+                self.say("" if self.choice.look()[1] else "no SD card chosen", WARN)
+                return
+            self.choice.use(card)
+            self.say("SD card: " + card.title, GREEN)
+            if after:
+                self.attempt(after)
 
     def refresh_files(self):
+        was = self.files[self.sel][:2] if self.sel < len(self.files) else None
         self.files = []
-        self.sd = sd_folder(SD)
+        self.sd = self.sd_folder(SD, self.refresh_files)
+        if self.cards:
+            return
         local = sd_files(self.sd) if self.sd else None
         for name in local or []:
             self.files.append(("SD", name, os.stat(self.sd + "/" + name)[6]))
-        if self.slug.connected:
-            for name, size in self.slug.ls():
-                if size is not None:
-                    self.files.append(("TiDAL", name, size))
+        self.no_answer = False
         if local is None:
-            self.say("no SD card folder " + self.sd if self.sd else "no SD card", WARN)
+            self.say("this card is new: copy a file from the TiDAL first" if self.sd else "no SD card", WARN)
+        if self.slug.connected:
+            try:
+                for name, size in self.slug.ls():
+                    if size is not None:
+                        self.files.append(("TiDAL", name, size))
+            except OSError:
+                self.no_answer = True
+                self.say("the TiDAL didn't answer. " + self.inputs.hint(C="try again"), BAD)
         self.sel = min(self.sel, max(0, len(self.files) - 1))
+        for i, f in enumerate(self.files):      # a copy adds a line above: stay on the same file
+            if f[:2] == was:
+                self.sel = i
 
     def refresh_firmwares(self):
-        self.fw_dir = sd_folder(FW_DIR)
+        self.firmwares = []
+        self.fw_dir = self.sd_folder(FW_DIR, self.refresh_firmwares)
+        if self.cards:
+            return
         self.firmwares = (sd_files(self.fw_dir) if self.fw_dir else None) or []
         self.firmwares = [n for n in self.firmwares if n.endswith(".bin")]
         if not self.firmwares:
-            self.say("put .bin files in " + self.fw_dir if self.fw_dir else "no SD card", WARN)
+            self.say("%s: no .bin files in %s" % (self.choice.look()[1].title, FW_DIR[1:])
+                     if self.fw_dir else "no SD card", WARN)
         self.sel = min(self.sel, max(0, len(self.firmwares) - 1))
 
     def lines(self):
         """Number of selectable lines on the current screen."""
         name = SCREENS[self.screen]
         if name == "Status":
-            return 3                                   # Connect / refresh, Link, Exit
+            return 4 if len(self.choice.look()[0]) > 1 else 3   # Connect / refresh, Link, (SD card,) Exit
         if name == "Files":
             return len(self.files)
         if name == "Firmware":
@@ -193,21 +231,32 @@ class BrainSlugApp(app.App):
         if name == "Status" and self.sel == 1:
             self.next_link()
             return
-        if name == "Status" and self.sel == 2:
+        if name == "Status" and self.sel and self.sel == self.lines() - 1:
             self.exit()
+            return
+        if name == "Status" and self.sel:
+            self.ask_card()
+            return
+        if name in ("Files", "Firmware") and self.choice.look()[0] and not self.choice.look()[1]:
+            self.ask_card(self.refresh_files if name == "Files" else self.refresh_firmwares)
             return
         if name == "Status" or not self.slug.connected:
             self.attempt(self.connect)
             if self.slug.connected and name == "Files":
                 self.attempt(self.refresh_files)
             return
-        if name == "Files" and self.files:
+        if name == "Files" and (self.no_answer or not self.files):
+            self.say("")
+            self.refresh_files()
+        elif name == "Files":
             side, fname, _ = self.files[self.sel]
             if side == "SD":
                 steps = self.slug.upload(self.sd + "/" + fname, fname)
-                self.start("upload " + fname, steps, lambda ok: self.attempt(self.refresh_files))
+                self.start(fname + " to TiDAL", steps, lambda ok: self.attempt(self.refresh_files))
             else:
-                self.sd = sd_folder(SD)
+                self.sd = self.sd_folder(SD, self.refresh_files)
+                if self.cards:
+                    return
                 if not self.sd:
                     self.say("no SD card", WARN)
                     return
@@ -216,7 +265,7 @@ class BrainSlugApp(app.App):
                 except OSError:
                     pass
                 steps = self.slug.download(fname, self.sd + "/" + fname)
-                self.start("download " + fname, steps, lambda ok: self.attempt(self.refresh_files))
+                self.start(fname + " to SD card", steps, lambda ok: self.attempt(self.refresh_files))
         elif name == "Firmware":
             if self.sel == len(self.firmwares):          # the RESET line
                 self.attempt(lambda: self.say("RESET -> %s" % self.slug.reset(), GREEN))
@@ -243,12 +292,19 @@ class BrainSlugApp(app.App):
         self.slug.close()
         self.slug.prefer = kinds[(kinds.index(self.slug.prefer) + 1) % len(kinds)]
         self.status = {}
-        self.say("link: %s - CONFIRM Connect" % dict(LINKS)[self.slug.prefer], MUTED)
+        self.say("choose Connect to use it", MUTED)
 
     def exit(self):
         """Close the link (USB host off: the badge's USB comes back) and quit the app."""
         self.slug.close()
         self.terminate()
+
+    def dev_stop(self):
+        """Dev Remote is about to start a newer version: give the link back."""
+        if self.job is not None:
+            self.job.close()
+            self.job = None
+        self.slug.close()
 
     def arm(self, fname):
         self.armed = fname
@@ -257,15 +313,15 @@ class BrainSlugApp(app.App):
     # --- app loop ---
 
     def update(self, delta):
-        b = self.buttons
+        keys = self.inputs.keys(delta)
         if self.connecting:
             self.connecting -= 1
             if not self.connecting:
                 self.attempt(self.connect)
+                self.inputs.flush()      # it was slow: a C from then isn't for what comes next
             return
         if self.job is not None:
-            if b.pressed(BUTTON_TYPES["CANCEL"]):
-                b.clear()
+            if "CANCEL" in keys:
                 self.job.close()
                 self.job = None
                 self.say("stopped", WARN)
@@ -285,35 +341,37 @@ class BrainSlugApp(app.App):
                 if self.job_after:
                     self.job_after(False)
             return
-        # pressed() reports a press only once (latched), so read each button once
-        right = b.pressed(BUTTON_TYPES["RIGHT"])
-        left = not right and b.pressed(BUTTON_TYPES["LEFT"])
-        if right or left:
-            step = 1 if right else -1
-            b.clear()
+        for key in keys:
+            if self.cards:
+                self.card_key(key)
+            else:
+                self.key(key)
+            if self.job is not None or self.connecting:
+                return                   # what else was pressed isn't for that
+
+    def key(self, key):
+        """A button on one of the screens. Held, C counts once (see inputs.py): the C of a
+        dry run can't go on to write the firmware."""
+        if key in ("LEFT", "RIGHT"):
+            step = 1 if key == "RIGHT" else -1
             self.screen = (self.screen + step) % len(SCREENS)
             self.sel = 0
             self.armed = None
+            self.say("")                 # the message was about the page before
             name = SCREENS[self.screen]
             if name == "Files":
                 self.attempt(self.refresh_files)
             elif name == "Firmware":
                 self.attempt(self.refresh_firmwares)
-        elif b.pressed(BUTTON_TYPES["DOWN"]):
-            b.clear()
+        elif key in ("DOWN", "UP"):
             if self.lines():
-                self.sel = (self.sel + 1) % self.lines()
+                self.sel = (self.sel + (1 if key == "DOWN" else -1)) % self.lines()
                 self.armed = None
-        elif b.pressed(BUTTON_TYPES["UP"]):
-            b.clear()
-            if self.lines():
-                self.sel = (self.sel - 1) % self.lines()
-                self.armed = None
-        elif b.pressed(BUTTON_TYPES["CONFIRM"]):
-            b.clear()
+                if SCREENS[self.screen] == "Files":
+                    self.say("")         # what C does with this file shows instead
+        elif key == "CONFIRM":
             self.act()
-        elif b.pressed(BUTTON_TYPES["CANCEL"]):
-            b.clear()
+        elif key == "CANCEL":
             self.minimise()
 
     def text(self, ctx, s, x, y, rgb=TEXT, size=16, align="c"):
@@ -328,6 +386,12 @@ class BrainSlugApp(app.App):
         if name == "Title":
             self.draw_title(ctx)
             return
+        if self.cards:
+            self.arc_text(ctx, "SELECT CARD", GREEN, r=100, size=18, top=True)
+            used = self.choice.look()[1]
+            self.draw_list(ctx, [c.title + (" - in use" if used and c.path == used.path else "") for c in self.cards])
+            self.arc_text(ctx, self.message, self.message_rgb)
+            return
         # along the top edge, as BRAIN SLUG on the title screen: room for < FIRMWARE >
         self.arc_text(ctx, "< " + name.upper() + " >", GREEN, r=100, size=18, top=True)
         link = self.slug.kind.upper() if self.slug.connected else "NOT CONNECTED"
@@ -335,53 +399,91 @@ class BrainSlugApp(app.App):
         getattr(self, "draw_" + name.lower())(ctx)
         if self.job is not None:
             frac = self.job_done / self.job_total if self.job_total else 0
-            ctx.rgb(*DIM).rectangle(-80, 60, 160, 10).fill()
-            ctx.rgb(*GREEN).rectangle(-80, 60, 160 * frac, 10).fill()
-            self.text(ctx, "%d / %d" % (self.job_done, self.job_total), 0, 46, MUTED, 13)
-        self.arc_text(ctx, self.message, self.message_rgb)
+            ctx.rgb(*DIM).rectangle(-60, 56, 120, 10).fill()      # clear of the message below
+            ctx.rgb(*GREEN).rectangle(-60, 56, 120 * frac, 10).fill()
+            self.text(ctx, "%d / %d" % (self.job_done, self.job_total), 0, 42, MUTED, 13)
+        if self.message or name != "Files":
+            self.arc_text(ctx, self.message, self.message_rgb)
+        else:
+            self.arc_text(ctx, self.files_hint(), MUTED)
 
-    def arc_text(self, ctx, s, rgb, r=106, size=13, max_deg=70, min_size=10, top=False):
+    def files_hint(self):
+        """What C does on the Files page."""
+        if not self.slug.connected:
+            return self.inputs.hint(C="connect")
+        if self.no_answer or not self.files:
+            return self.inputs.hint(C="look again")
+        side, _, size = self.files[self.sel]
+        size = "%d bytes" % size if size < 1000 else "%d KB" % ((size + 1023) // 1024)
+        return self.inputs.hint(C="copy to " + ("TiDAL" if side == "SD" else "SD card")) + ", " + size
+
+    def arc_text(self, ctx, s, rgb, r=106, size=13, max_deg=52, min_size=11, top=False):
         """s along the bottom edge of the round screen, centred, upright to a reader
-        below; one character at a time, each turned to follow the circle. A long message
-        runs up to max_deg either side, in smaller text down to min_size; only past
-        that is it cut with "..". top: along the top edge instead, read from above."""
+        below; one character at a time, each turned to follow the circle. It stays below
+        what is on the page: no more than max_deg either side. A long message goes on two
+        lines, the inner one the shorter (one line during a job: the bar is there), then
+        in smaller text; only past that is it cut with "..". top: along the top edge instead, read from above."""
         ctx.text_align = ctx.CENTER
         ctx.text_baseline = ctx.MIDDLE
 
-        def width(c):
-            try:
-                w = ctx.text_width(c)
-                if isinstance(w, (int, float)):
-                    return w
-            except Exception:
-                pass
-            return ctx.font_size * 0.55
+        def width(s):
+            total = 0
+            for c in s:
+                w = None
+                try:
+                    w = ctx.text_width(c)
+                except Exception:
+                    pass
+                total += w if isinstance(w, (int, float)) else ctx.font_size * 0.55
+            return total
 
-        room = r * math.radians(2 * max_deg)
+        def room(r):
+            return r * math.radians(2 * max_deg)
+
         s = str(s)
-        ctx.font_size = size
-        widths = [width(c) for c in s]
-        if sum(widths) > room:
-            size = max(min_size, int(size * room / sum(widths)))
+        inner = r - 14
+        while True:
             ctx.font_size = size
-            widths = [width(c) for c in s]
-        if sum(widths) > room:
-            dots = 2 * width(".")
-            while s and sum(widths) + dots > room:
-                s, widths = s[:-1], widths[:-1]
-            s, widths = s + "..", widths + [width(".")] * 2
-        # rotate(+a) turns clockwise (y points down): at the bottom that moves a character
-        # left, at the top right; so the text starts at +half (bottom) or -half (top)
-        step = -1 if top else 1
-        angle = step * sum(widths) / 2 / r
+            if width(s) <= room(r):
+                lines = ((s, r),)
+                break
+            two = not top and self.job is None
+            words = s.split(" ")
+            splits = [(" ".join(words[:n]), " ".join(words[n:])) for n in range(1, len(words))] if two else []
+            # The inner line is the shorter one, and as near to the outer one as it can be
+            lines = None
+            for first, rest in splits:
+                if width(first) <= min(width(rest), room(inner)) and width(rest) <= room(r):
+                    lines = ((first, inner), (rest, r))
+            if lines:
+                break
+            if size > min_size:
+                size -= 1
+                continue
+            first, last = "", s
+            for a, b in splits:
+                if width(a) <= room(inner) and width(a) <= width(b):
+                    first, last = a, b
+            if width(last) > room(r):
+                while last and width(last + "..") > room(r):
+                    last = last[:-1]
+                last += ".."
+            lines = ((first, inner), (last, r)) if first else ((last, r),)
+            break
         ctx.rgb(*rgb)
-        for c, w in zip(s, widths):
-            a = angle - step * w / 2 / r
-            ctx.save()
-            ctx.rotate(a)
-            ctx.move_to(0, -r if top else r).text(c)
-            ctx.restore()
-            angle -= step * w / r
+        for s, r in lines:
+            # rotate(+a) turns clockwise (y points down): at the bottom that moves a character
+            # left, at the top right; so the text starts at +half (bottom) or -half (top)
+            step = -1 if top else 1
+            angle = step * width(s) / 2 / r
+            for c in s:
+                w = width(c)
+                a = angle - step * w / 2 / r
+                ctx.save()
+                ctx.rotate(a)
+                ctx.move_to(0, -r if top else r).text(c)
+                ctx.restore()
+                angle -= step * w / r
 
     def draw_title(self, ctx):
         try:
@@ -399,7 +501,7 @@ class BrainSlugApp(app.App):
     def draw_list(self, ctx, rows, top=-48):
         """rows: strings; the selected one is highlighted; scrolls to keep it on screen."""
         first = max(0, self.sel - 3)
-        for i, row in enumerate(rows[first:first + 6]):
+        for i, row in enumerate(rows[first:first + (6 if self.job is None else 5)]):
             y = top + 17 * i
             self.text(ctx, row, -92, y, TEXT if first + i == self.sel else MUTED, 14, "l")
 
@@ -407,24 +509,28 @@ class BrainSlugApp(app.App):
         s = self.status
         rows = []
         if s:
-            rows.append("TiDAL %s" % s.get("essid", "?")[-4:])
-            rows.append("ping %s ms" % s.get("ping_ms", "-"))
-            rows.append("frame %s  espnow %s" % (s.get("frame", "-"), "yes" if s.get("espnow") else "no"))
-            rows.append("firmware %s" % s.get("running", "?"))     # the spare is the other slot
-            rows.append("Wi-Fi %s, %s joined" % ("up" if s.get("ap") else "down", s.get("stations", 0)))
-            if s.get("channel"):
-                rows.append("ESP-NOW channel %d" % s["channel"])
+            # "?" for what it didn't answer: that isn't the same as "no" or "down"
+            rows.append("TiDAL %s, ping %s ms" % (s.get("essid", "?")[-4:], s.get("ping_ms", "?")))
+            rows.append("firmware %s, frame %s" % (s.get("running", "?"), s.get("frame", "?")))
+            rows.append("ESP-NOW " + ("channel %d" % s["channel"] if s.get("channel") else
+                                      "?" if "espnow" not in s else "yes" if s["espnow"] else "no"))
+            rows.append("Wi-Fi %s, %s joined" % ("up" if s["ap"] else "down", s["stations"]) if "ap" in s else "Wi-Fi ?")
         for i, row in enumerate(rows):
             self.text(ctx, row, -92, -56 + 14 * i, TEXT, 13, "l")
         labels = ("Refresh" if self.slug.connected else "Connect",
-                  "Link: " + dict(LINKS)[self.slug.prefer], "Exit")
+                  "Link: " + dict(LINKS)[self.slug.prefer])
+        cards, card = self.choice.look()
+        if len(cards) > 1:
+            labels += ("SD card: " + (card.title if card else "choose"),)
+        labels += ("Exit",)              # last: it is short, and the message curves up beside it
+        top = 6
         for i, label in enumerate(labels):
-            y = 42 + 16 * i                         # picked: white; the others grey
+            y = top + 16 * i                         # picked: white; the others grey
             self.text(ctx, label, 0, y, TEXT if self.sel == i else MUTED, 15)
 
     def draw_files(self, ctx):
-        rows = ["%s %s %d" % ("->" if side == "SD" else "<-", name, size) for side, name, size in self.files]
-        if not rows:
+        rows = ["%s: %s" % (side, name) for side, name, size in self.files]     # the size is in the hint
+        if not rows and not self.no_answer:
             self.text(ctx, "no files", 0, -20, MUTED, 14)
         self.draw_list(ctx, rows)
 
@@ -437,12 +543,12 @@ class BrainSlugApp(app.App):
     def draw_debug(self, ctx):
         slug = self.slug
         last = "-" if slug.last_ms is None else "%d ms" % slug.last_ms
-        self.text(ctx, "%d calls, %d errors, %s" % (slug.calls, slug.errors, last), 0, -52, MUTED, 13)
+        self.text(ctx, "calls %d, errors %d, %s" % (slug.calls, slug.errors, last), 0, -52, MUTED, 13)
         for i, (_, line, reply, ms) in enumerate(slug.log[-6:]):
             y = -34 + 15 * i
             self.text(ctx, "%s -> %s" % (line[:12], (reply or "none")[:10]), -96, y,
                       BAD if not reply or reply.startswith("ERR") else TEXT, 12, "l")
-            self.text(ctx, "%d" % ms, 96, y, MUTED, 12)
+            self.text(ctx, "%d" % ms, 88, y, MUTED, 12)
 
 
 
