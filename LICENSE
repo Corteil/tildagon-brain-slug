@@ -19,8 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
-This licence covers this repository's own work. It does not cover ship_data.py
-or game_data.py, which tools/import_ships.py and tools/import_galaxy.py make
-from your own copy of the Elite source (Elite (c) Acornsoft 1984): those are
-not part of this repository and must not be published.
