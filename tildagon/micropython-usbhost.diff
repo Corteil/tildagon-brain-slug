@@ -1,0 +1,46 @@
+diff -ruN a/ports/esp32/main/idf_component.yml b/ports/esp32/main/idf_component.yml
+--- a/ports/esp32/main/idf_component.yml	2026-12-05 09:11:57.810805649 +0000
++++ b/ports/esp32/main/idf_component.yml	2026-12-05 09:11:57.829333625 +0000
+@@ -7,6 +7,11 @@
+     # Can be removed once fix is released in espressif/tinyusb
+     git: https://github.com/micropython/tinyusb-espressif.git
+     version: cherrypick/dwc2_zlp_fix
++  # USB host serial (CDC-ACM) devices, for the Tildagon usbhost module
++  espressif/usb_host_cdc_acm:
++    rules:
++      - if: "target in [esp32s2, esp32s3, esp32p4]"
++    version: "^2.0.0"
+   espressif/esp_hosted:
+     rules:
+       - if: "target == esp32p4"
+diff -ruN a/ports/esp32/usb.c b/ports/esp32/usb.c
+--- a/ports/esp32/usb.c	2026-12-05 09:11:57.806909506 +0000
++++ b/ports/esp32/usb.c	2026-12-05 09:11:57.829223607 +0000
+@@ -52,6 +52,16 @@
+     usb_new_phy(&phy_conf, &phy_hdl);
+ }
+ 
++// Release the OTG PHY so another driver (the badge's usbhost module, which
++// installs ESP-IDF's USB host stack and its own PHY) can use the controller.
++// TinyUSB must be torn down first. usb_phy_init() takes it back.
++void usb_phy_deinit(void) {
++    if (phy_hdl != NULL) {
++        usb_del_phy(phy_hdl);
++        phy_hdl = NULL;
++    }
++}
++
+ #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32P4
+ void usb_usj_mode(void) {
+     // Switch the USB PHY back to Serial/Jtag mode, disabling OTG support
+diff -ruN a/ports/esp32/usb.h b/ports/esp32/usb.h
+--- a/ports/esp32/usb.h	2026-12-05 09:11:57.808936216 +0000
++++ b/ports/esp32/usb.h	2026-12-05 09:11:57.829288755 +0000
+@@ -29,6 +29,7 @@
+ #define MICROPY_HW_USB_CDC_TX_TIMEOUT_MS (500)
+ 
+ void usb_phy_init(void);
++void usb_phy_deinit(void);
+ void usb_usj_mode(void);
+ 
+ #endif // MICROPY_INCLUDED_ESP32_USB_H

@@ -1,0 +1,13 @@
+[app]
+name = "Brain Slug Fractal"
+category = "Apps"
+
+[entry]
+class = "FractalApp"
+
+[metadata]
+author = "Corteil"
+license = "MIT"
+url = "https://github.com/Corteil/tildagon-brain-slug"
+description = "Mandelbrot and Julia sets, worked out by the badge alone or shared with a TiDAL running Brain Slug (a second processor over ESP-NOW): see the time and each one's share."
+version = "1"
