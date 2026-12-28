@@ -21,10 +21,12 @@ The badges can talk in two ways, and Brain Slug tries them in this order:
 
 | Link | Needs |
 |---|---|
-| **ESP-NOW**, quick to connect | firmware with ESP-NOW on the TiDAL, **not published yet** |
+| **ESP-NOW**, quick to connect | [firmware made for Brain Slug](https://github.com/Corteil/TiDAL-Firmware/releases/tag/brainslug-espnow-2) on the TiDAL |
 | **Wi-Fi**, from the TiDAL's own network | nothing more: works with the TiDAL's ordinary firmware |
 
-So for now you will be using Wi-Fi. It is the less steady of the two: if it doesn't connect the first time, try again.
+Start with Wi-Fi: it is the less steady of the two, so if it doesn't connect the first time, try again. The firmware with
+ESP-NOW is a test version, not an official one from EMF, and has only been tried with Brain Slug.
+[Its guide](https://github.com/Corteil/TiDAL-Firmware/blob/espnow/BRAIN_SLUG.md) says how to install it and go back.
 
 ## Install
 
